@@ -164,7 +164,14 @@ table.list tr.row:hover td{background:color-mix(in srgb,var(--accent-soft) 45%,t
 mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
 .num{font-variant-numeric:tabular-nums;white-space:nowrap}
 .pill{display:inline-block;border-radius:4px;padding:1px 8px;font-size:12.5px;white-space:nowrap}
-.t1{background:var(--t1-bg);color:var(--t1-fg)}.t2{background:var(--t2-bg);color:var(--t2-fg)}.t3{background:var(--t3-bg);color:var(--t3-fg)}.t4{background:var(--t4-bg);color:var(--t4-fg)}.t5{background:var(--t5-bg);color:var(--t5-fg)}.t0{background:var(--bg);color:var(--muted)}
+.t1{background:#deedf0;color:#205b6b}
+.t2{background:#e9e2f4;color:#725393}
+.t3{background:#dce8f7;color:#42689a}
+.t4{background:#e0eddf;color:#4d7952}
+.t5{background:#f8ecd4;color:#9c762d}
+.t6{background:#fce3d0;color:#b56a32}
+.t7{background:#e9e9e9;color:#6b6b6b}
+.t0{background:#e9e9e9;color:#6b6b6b}
 .linked{font-size:12px;color:var(--accent);margin-left:6px}
 .empty{padding:48px 24px;text-align:center;color:var(--muted)}
 .empty h3{font-family:var(--font-serif);color:var(--ink);margin:0 0 6px;font-size:18px}
@@ -371,7 +378,19 @@ function roc(iso){if(!iso)return '';var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso);i
 function rocLong(iso){var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso||'');return m?'民國 '+(m[1]-1911)+' 年 '+(+m[2])+' 月 '+(+m[3])+' 日':''}
 function clone(o){return JSON.parse(JSON.stringify(o))}
 function debounce(fn,ms){var t;return function(){var a=arguments,c=this;clearTimeout(t);t=setTimeout(function(){fn.apply(c,a)},ms)}}
-function typeCls(t){var i=TYPES.indexOf(t);return i<0?'t0':'t'+(i+1)}
+function typeCls(t){
+  var colors={
+    '擬答表':'t1',
+    '彙整追蹤表':'t2',
+    '答復表':'t3',
+    '質詢答復表':'t3',
+    '執行報告表':'t4',
+    '索資':'t5',
+    '民眾服務回覆':'t6',
+    '其他':'t7'
+  };
+  return colors[t]||'t0';
+}
 var NONAME='（未填議員）',NOTOPIC='__none';
 function namesOf(c){
   var raw=(c&&c.councilor)||'',seen={},out=[];
@@ -1815,7 +1834,7 @@ function extractMeta(html){
   var doc=new DOMParser().parseFromString('<body>'+html,'text/html'),body=doc.body;
   var all=cellText(body),o={},notes=[];
   var m=/第(\d+)屆第(\d+)次(定期大會|臨時會)/.exec(all);if(m)o.session='第'+m[1]+'屆第'+m[2]+'次'+m[3];
-  o.type=/執行情形報告表|執行報告表/.test(all)?'執行報告表':/擬答表/.test(all)?'擬答表':/答復表/.test(all)?'答復表':'';
+  o.type=/執行情形報告表|執行報告表/.test(all)?'執行報告表':/擬答表/.test(all)?'擬答表':/答復表/.test(all)?'質詢答復表':'';
   var pairs={},inline={};
   Array.prototype.forEach.call(body.querySelectorAll('tr'),function(tr){
     var cs=Array.prototype.filter.call(tr.children,function(x){return x.tagName==='TD'||x.tagName==='TH'});
