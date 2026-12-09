@@ -1289,7 +1289,7 @@ function renderTopics(){
   if(!S.ready){app.innerHTML='<div class="empty">載入中…</div>';return}
   S.openTopics=new Set();
   app.innerHTML='<div class="dhead"><h1>主題檢視</h1></div>'+
-    '<p class="hint" style="margin:-6px 0 14px">名稱相同的「議題主題」會排在一起，已串連的案件也會同步列在下方。拖曳 ⠿ 或按 ↑ ↓ 可調整主題順序。</p>'+
+    '<p class="hint" style="display:none">名稱相同的「議題主題」會排在一起，已串連的案件也會同步列在下方。拖曳 ⠿ 或按 ↑ ↓ 可調整主題順序。</p>'+
     '<div class="controls" style="grid-template-columns:minmax(0,1fr)"><div class="search"><input id="tq" type="text" placeholder="在主題中搜尋：事項、議員、關鍵字、答覆內容…" value="'+esc(S.q)+'" autocomplete="off"></div></div>'+
     '<div class="scope" id="tscope"></div><div id="topicList"></div>';
   $('#tq').addEventListener('input',function(e){S.q=e.target.value;renderTopicList()});
