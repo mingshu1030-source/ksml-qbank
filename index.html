@@ -1392,7 +1392,7 @@ function qbDocCreate(fromCase){
   var cat=qbDocInput(fromCase?'dnc':'dn_cat').trim(),sess=qbDocInput(fromCase?'dns':'dn_sess').trim(),name=qbDocInput(fromCase?'dnn':'dn_name').trim(),url=qbDocInput(fromCase?'dnu':'dn_url').trim(),c=fromCase?curCase():null;
   if(!qbDocValidName(name)){toast('請輸入簽文名稱（最多 500 字）');return}
   if(!qbDocValidGroup(cat)||!qbDocValidGroup(sess)){toast('項目或會期名稱不正確');return}
-  if(!qbDocValidUrl(url)){toast('請貼上 Google Drive PDF 檔案連結');return}
+  if(!qbDocValidUrl(url)){toast('請貼上 Google Drive 檔案連結');return}
   if(fromCase&&(!c||!Store.cloudIds.has(String(c.id)))){toast('請先儲存題目再連結簽文');return}
   qbDocMutate(function(){var d=newDoc(name,url,c?[c.id]:[],cat);d.sess=sess;saveDoc(d);S.openCats.add(cat||NOCAT);S.openSubs.add((cat||NOCAT)+SEP+(sess||NOSUB));renderDocList();}).then(function(saved){
     if(saved){
@@ -1453,7 +1453,7 @@ function qbDocHandleKey(e){
     var btn=$('[data-act="'+act+(e.key==='Enter'?'save':'cancel')+'"]');if(btn)btn.click();
   }
 }
-/* PDF: only memory cache, scoped to the current validated login, max 2 items, 2 minutes. */
+/* Documents: only memory cache, scoped to the current validated login, max 2 items, 2 minutes. */
 var qbDocCache=new Map(),qbDocCacheToken='',qbDocCacheEpoch=0,qbDocOpenSeq=0;
 var qbDocPrefetching=false;
 function qbDocCurrentToken(){
@@ -1467,7 +1467,9 @@ function qbDocCheckCacheAuth(){
   qbDocCache.forEach(function(v,k){if(v.expires<=now)qbDocCache.delete(k)});
   if(!token&&$('#qbDocPreview'))qbDocsClosePreview();
 }
-function qbDocPdf(id,token){
+var qbDocMimeExt={"application/pdf":"pdf","image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/gif":"gif","image/bmp":"bmp","image/tiff":"tiff","image/heic":"heic","image/heif":"heif","application/msword":"doc","application/vnd.openxmlformats-officedocument.wordprocessingml.document":"docx","application/vnd.ms-excel":"xls","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":"xlsx","application/vnd.ms-powerpoint":"ppt","application/vnd.openxmlformats-officedocument.presentationml.presentation":"pptx"};
+function qbDocIsImage(mime){return ['image/jpeg','image/png','image/webp','image/gif','image/bmp'].includes(mime)}
+function qbDocFile(id,token){
   if(!token||token!==qbDocCurrentToken())return Promise.reject(new Error('請重新登入'));
   qbDocCheckCacheAuth();
   if(qbDocCacheToken!==token){qbDocClearCache();qbDocCacheToken=token}
@@ -1481,7 +1483,9 @@ function qbDocPdf(id,token){
     var raw=atob(r.base64),bytes=new Uint8Array(raw.length);
     for(var i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
     entry.expires=Date.now()+120000;
-    return {name:r.name,blob:new Blob([bytes],{type:'application/pdf'})};
+    var mime=String(r.mimeType||'').toLowerCase();
+    if(!Object.prototype.hasOwnProperty.call(qbDocMimeExt,mime))throw new Error('不支援此檔案格式');
+    return {name:r.name,mimeType:mime,blob:new Blob([bytes],{type:mime})};
   }).catch(function(e){if(qbDocCache.get(id)===entry)qbDocCache.delete(id);throw e});
   qbDocCache.set(id,entry);
   return entry.promise;
@@ -1490,7 +1494,7 @@ function qbDocPrefetch(id){
   var d=S.docs.get(id),token=qbDocCurrentToken();
   if(!token||!d||!d.hasFile||qbDocPrefetching||qbDocOpening)return;
   qbDocPrefetching=true;
-  qbDocPdf(id,token).catch(function(){}).finally(function(){qbDocPrefetching=false});
+  qbDocFile(id,token).catch(function(){}).finally(function(){qbDocPrefetching=false});
 }
 function qbDocsClosePreview(){
   qbDocOpenSeq++;qbDocOpening=false;
@@ -1511,14 +1515,18 @@ async function qbDocOpen(id,download){
     if(!download){
       $('#modal').innerHTML=qbDocPreviewHTML(d,'<div class="qb-doc-preview-loading" role="status">正在讀取簽核文件，請稍候…</div>');
     }else toast('正在讀取簽核文件…');
-    var r=await qbDocPdf(id,token);
+    var r=await qbDocFile(id,token);
     if(seq!==qbDocOpenSeq)return;
     if(token!==qbDocCurrentToken())throw new Error('登入已到期，請重新登入');
-    if(download){if(await downloadBlob(r.name||d.name+'.pdf',r.blob))toast('已下載簽文');return}
+    var filename=r.name||d.name+'.'+qbDocMimeExt[r.mimeType];
+    if(download){if(await downloadBlob(filename,r.blob))toast('已下載簽文');return}
     if(!$('#qbDocPreview'))return;
     qbDocPreviewUrl=URL.createObjectURL(r.blob);
     var href=esc(qbDocPreviewUrl);
-    $('#modal').innerHTML=qbDocPreviewHTML(d,'<iframe title="簽核文件 PDF 預覽" src="'+href+'#view=Fit&navpanes=0"></iframe>','<a class="btn small" href="'+href+'" target="_blank" rel="noopener">在新分頁開啟</a><a class="btn small" href="'+href+'" download="'+esc(r.name||d.name+'.pdf')+'">下載 PDF</a>');
+    var pdf=r.mimeType==='application/pdf',image=qbDocIsImage(r.mimeType);
+    var content=pdf?'<iframe title="簽核文件 PDF 預覽" src="'+href+'#view=Fit&navpanes=0"></iframe>':image?'<div class="qb-doc-image-view"><img src="'+href+'" alt="'+esc(d.name)+'"></div>':'<div class="qb-doc-preview-loading" role="status">此格式請下載原始檔，使用對應軟體開啟。</div>';
+    var actions=(pdf||image?'<a class="btn small" href="'+href+'" target="_blank" rel="noopener">在新分頁開啟</a>':'')+'<a class="btn small" href="'+href+'" download="'+esc(filename)+'">下載原檔</a>';
+    $('#modal').innerHTML=qbDocPreviewHTML(d,content,actions);
   }catch(e){
     if(seq===qbDocOpenSeq){qbDocsClosePreview();toast('無法開啟簽文：'+(e.message||e));console.warn(e)}
   }finally{if(seq===qbDocOpenSeq)qbDocOpening=false}
@@ -1558,7 +1566,7 @@ function renderDocsBox(){
   others.sort(function(a,b){return (a.name||'').localeCompare(b.name||'','zh-Hant')});
   box.innerHTML=(mine.length?'<ul class="rel">'+mine.map(function(d){return '<li><b style="flex:1;min-width:180px">'+esc(d.name||'（未命名簽文）')+'</b>'+docOpenHTML(d)+'<span class="hint">共 '+(d.caseIds||[]).filter(function(id){return S.cases.has(id)}).length+' 題</span><button type="button" class="btn small qb-doc-edit-only" data-act="dcrm" data-d="'+esc(d.id)+'" data-c="'+esc(c.id)+'">取消連結</button></li>'}).join('')+'</ul>':'<p class="hint" style="margin:0 0 12px">這個題目還沒有連結簽文。</p>')+
     (qbDocCanEdit()&&Store.cloudIds.has(String(c.id))?linkPickerHTML(others)+
-    '<div class="addgrp" style="margin-top:10px"><input type="text" id="dnc" list="dl_cat2" placeholder="項目名稱">'+catDatalist('dl_cat2')+'<input type="text" id="dns" list="dl_sess4" placeholder="會期（可留空）" style="min-width:110px;max-width:150px">'+sessDatalist('dl_sess4')+'<input type="text" id="dnn" placeholder="簽文名稱（含奉核日期）"><input type="text" id="dnu" placeholder="Google Drive PDF 連結"><button type="button" class="btn small" data-act="dnewcase">新增並連結</button></div>':'');
+    '<div class="addgrp" style="margin-top:10px"><input type="text" id="dnc" list="dl_cat2" placeholder="項目名稱">'+catDatalist('dl_cat2')+'<input type="text" id="dns" list="dl_sess4" placeholder="會期（可留空）" style="min-width:110px;max-width:150px">'+sessDatalist('dl_sess4')+'<input type="text" id="dnn" placeholder="簽文名稱（含奉核日期）"><input type="text" id="dnu" placeholder="Google Drive 檔案連結"><button type="button" class="btn small" data-act="dnewcase">新增並連結</button></div>':'');
 }
 function newDoc(name,url,caseIds,cat){
   var d={id:uid('d'),cat:(cat||'').trim(),name:name,url:url,caseIds:caseIds||[],updatedAt:today()};
@@ -1591,7 +1599,7 @@ function renderDocs(){
   var app=$('#app');
   if(!S.ready){app.innerHTML='<div class="empty">載入中…</div>';return}
   app.innerHTML=
-    '<section class="card qb-doc-edit-only" id="qbDocAdd"><h2>新增簽文</h2><div class="drow"><input type="text" id="dn_cat" list="dl_cat" placeholder="項目名稱（例：02【市長擬答表】）" style="flex:1.3">'+catDatalist('dl_cat')+'<input type="text" id="dn_sess" list="dl_sess2" placeholder="會期（例：4-7，可留空）" style="flex:.7;min-width:130px">'+sessDatalist('dl_sess2')+'<input type="text" id="dn_name" placeholder="簽文名稱（含奉核日期）" style="flex:1.6"><input type="text" id="dn_url" placeholder="Google Drive PDF 連結" style="flex:2"><button type="button" class="btn primary" data-act="dnew">新增</button></div></section>'+
+    '<section class="card qb-doc-edit-only" id="qbDocAdd"><h2>新增簽文</h2><div class="drow"><input type="text" id="dn_cat" list="dl_cat" placeholder="項目名稱（例：02【市長擬答表】）" style="flex:1.3">'+catDatalist('dl_cat')+'<input type="text" id="dn_sess" list="dl_sess2" placeholder="會期（例：4-7，可留空）" style="flex:.7;min-width:130px">'+sessDatalist('dl_sess2')+'<input type="text" id="dn_name" placeholder="簽文名稱（含奉核日期）" style="flex:1.6"><input type="text" id="dn_url" placeholder="Google Drive 檔案連結" style="flex:2"><button type="button" class="btn primary" data-act="dnew">新增</button></div></section>'+
     '<div class="controls" style="grid-template-columns:minmax(0,1fr)"><div class="search"><input id="dsq" type="text" placeholder="搜尋項目、會期、簽文名稱…" value="'+esc(S.dq)+'" autocomplete="off"></div></div>'+
     '<div class="scope" id="dscope"></div><div id="docList"></div>';
   renderDocList();
@@ -1623,7 +1631,7 @@ function docCardHTML(d,catKeys){
     '<div class="drow"><button type="button" class="ddgrip" draggable="true" aria-label="拖曳調整順序" title="拖曳調整順序">⠿</button><button type="button" class="chev" data-act="dtog" data-d="'+esc(d.id)+'" aria-expanded="true" aria-label="收合簽文">▾</button><input type="text" data-dname="'+esc(d.id)+'" value="'+esc(d.name||'')+'" placeholder="簽文名稱" aria-label="簽文名稱" style="font-weight:700;flex:2">'+
     '<select data-dcat="'+esc(d.id)+'" aria-label="所屬項目" style="flex:1;min-width:140px">'+catKeys.map(function(k){return '<option value="'+esc(k)+'"'+(k===catKey(d)?' selected':'')+'>'+esc(catLabel(k))+'</option>'}).join('')+'</select>'+
     '<input type="text" data-dsess="'+esc(d.id)+'" list="dl_sess3" value="'+esc(d.sess||'')+'" placeholder="會期（可留空）" aria-label="會期" style="flex:.6;min-width:110px;max-width:160px"></div>'+
-    '<div class="drow"><input type="text" data-durl="'+esc(d.id)+'" value="'+esc(d.url||'')+'" placeholder="Google Drive PDF 連結" aria-label="連結"><span id="dopen_'+esc(d.id)+'">'+docOpenHTML(d)+'</span><button type="button" class="btn small danger" data-act="ddel" data-d="'+esc(d.id)+'">刪除簽文</button></div>'+
+    '<div class="drow"><input type="text" data-durl="'+esc(d.id)+'" value="'+esc(d.url||'')+'" placeholder="Google Drive 檔案連結" aria-label="連結"><span id="dopen_'+esc(d.id)+'">'+docOpenHTML(d)+'</span><button type="button" class="btn small danger" data-act="ddel" data-d="'+esc(d.id)+'">刪除簽文</button></div>'+
     '<div class="hint">連結的題目（'+cs.length+'）</div>'+
     (cs.length?'<div class="dchips">'+cs.map(function(c){return caseChip(c,d)}).join('')+'</div>':'');
   if(S.dPicker===d.id){
@@ -2861,6 +2869,8 @@ boot();
 #qbDocPreview .qb-doc-preview-close{position:absolute;top:5px;right:7px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;border:0;background:transparent;cursor:pointer;font-size:28px;line-height:1;color:var(--muted);padding:0;border-radius:50%}
 #qbDocPreview .qb-doc-preview-close:hover{background:#eee;color:#333}
 #qbDocPreview iframe{display:block!important;width:100%!important;max-width:none!important;height:0!important;min-height:0!important;flex:1 1 0%!important;box-sizing:border-box;border:1px solid var(--line);border-radius:5px}
+#qbDocPreview .qb-doc-image-view{flex:1 1 0%;min-height:0;overflow:auto;background:var(--bg);text-align:center;border:1px solid var(--line);border-radius:5px}
+#qbDocPreview .qb-doc-image-view img{display:block;margin:0 auto;max-width:100%;height:auto}
 #qbDocPreview .qb-doc-preview-loading{flex:1;display:flex;align-items:center;justify-content:center;color:var(--muted);background:var(--bg);border-radius:5px}
 </style>
 </body></html>
