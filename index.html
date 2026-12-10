@@ -40,7 +40,40 @@ body:not(.qb-editor) [data-act="gdel"],body:not(.qb-editor) [data-act="gremove"]
 .qb-editor-history summary{font-weight:700;cursor:pointer;padding:6px 0}
 .qb-editor-add{margin-top:18px;display:flex;gap:8px;flex-wrap:wrap}
 .qb-editor-add input{flex:1;min-width:220px;padding:9px;border:1px solid #bbb;border-radius:6px}
-</style><style>body:not(.qb-editor) [data-act="settings"],body:not(.qb-editor) [data-act="tmove"],body:not(.qb-editor) [data-act="gadd"],body:not(.qb-editor) [data-act="gjoin"],body:not(.qb-editor) [data-act="gpick"],body:not(.qb-editor) .addgrp,body:not(.qb-editor) .grip{display:none!important} body:not(.qb-editor) [data-gname]{pointer-events:none}</style></head><body>
+</style><style>body:not(.qb-editor) [data-act="settings"],body:not(.qb-editor) [data-act="tmove"],body:not(.qb-editor) [data-act="gadd"],body:not(.qb-editor) [data-act="gjoin"],body:not(.qb-editor) [data-act="gpick"],body:not(.qb-editor) .addgrp,body:not(.qb-editor) .grip{display:none!important} body:not(.qb-editor) [data-gname]{pointer-events:none}</style><style>
+.dgrip{border:1px solid var(--line);background:var(--bg);border-radius:5px;width:30px;height:30px;cursor:grab;font-size:16px;line-height:1;padding:0;color:var(--muted)}
+.dgrip:active{cursor:grabbing}
+.ddgrip,.dsgrip{border:1px solid var(--line);background:var(--bg);border-radius:5px;width:26px;height:26px;cursor:grab;font-size:14px;line-height:1;padding:0;color:var(--muted);flex:none}
+.ddgrip:active,.dsgrip:active{cursor:grabbing}
+.dline.dragging,.dcard.dragging,.dsub.dragging{opacity:.45}
+.dsub.drop-before{box-shadow:0 -3px 0 0 var(--accent)}
+.dsub.drop-after{box-shadow:0 3px 0 0 var(--accent)}
+.dline.drop-before,.dcard.drop-before{box-shadow:0 -3px 0 0 var(--accent)}
+.dline.drop-after,.dcard.drop-after{box-shadow:0 3px 0 0 var(--accent)}
+.dline{display:flex;align-items:center;gap:8px;padding:5px 4px;border-bottom:1px solid var(--line);min-width:0}
+.dline:last-child{border-bottom:0}
+.dline .dlname{font-weight:500;color:var(--ink);flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60%}
+.dline .dlname:hover{color:var(--accent)}
+.dsub{margin-bottom:6px}
+.dsubh{display:flex;align-items:center;gap:8px;padding:3px 0}
+.dsubname{font-weight:500}
+.dsubb{margin:2px 0 8px 14px;padding-left:12px;border-left:2px solid var(--line)}
+.dcard{border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:10px;background:var(--surface);display:flex;flex-direction:column;gap:8px;min-width:0}
+.drow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.drow input{flex:1;min-width:180px}
+.dchips{display:flex;gap:6px;flex-wrap:wrap}
+.dchip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:2px 4px 2px 10px;background:var(--bg);font-size:13px;max-width:100%}
+.dchip a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:32em}
+.dchip button{border:0;background:none;cursor:pointer;color:var(--muted);padding:0 6px;font-size:14px}
+
+body:not(.qb-doc-edit) .qb-doc-edit-only,body:not(.qb-doc-edit) .dgrip,body:not(.qb-doc-edit) .ddgrip,body:not(.qb-doc-edit) .dsgrip,body:not(.qb-doc-edit) .dsec [data-act="drename"],body:not(.qb-doc-edit) .dsec [data-act="dsubren"],body:not(.qb-doc-edit) .dsec [data-act="dmove"],body:not(.qb-doc-edit) .dchip button{display:none!important}
+.qb-doc-busy #docList,.qb-doc-busy #docsBox,.qb-doc-busy #qbDocAdd{opacity:.65;pointer-events:none}
+.qb-doc-preview{width:min(100%,1000px);max-width:1000px}
+.qb-doc-preview iframe{width:100%;height:65vh;border:1px solid var(--line);border-radius:6px}
+.dsec .dsubh .btn{white-space:nowrap}
+.dline{flex-wrap:wrap}
+.dline .dlname{white-space:normal;text-align:left;overflow-wrap:anywhere}
+</style></head><body>
 <title>議會題庫</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -304,6 +337,7 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
     <nav class="nav" id="nav">
       <a href="#list" data-r="list">題目清單</a>
       <a href="#topics" data-r="topics">主題檢視</a>
+      <a href="#docs" data-r="docs">簽文庫</a>
     </nav>
     <span class="grow"></span>
     <button class="btn" id="batchBtn" type="button" title="一次選多個 Word 檔，自動辨識議員、事項、日期並建立題目">從 Word 批次建檔</button><input type="file" id="batchFile" accept=".docx" multiple hidden>
@@ -325,6 +359,9 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
 (function(){
  const endpoint='https://script.google.com/macros/s/AKfycbwphsp1YYBeeWVsVuTk8zuCZuvIBXlqTtjsJ-jtaHIdM4WHNOHE3SE5nAxPfeIYLRpo/exec';
  const actions={
+  qbSignDocsList:(idToken)=>({action:'signDocsList',idToken}),
+  qbSignDocsSave:(idToken,payload)=>({action:'signDocsSave',idToken,payload}),
+  qbSignDocsDownload:(idToken,docId)=>({action:'signDocsDownload',idToken,docId}),
   qbSaveConfiguration:(idToken,key,value)=>({action:"saveConfiguration",idToken,key,value}),
   qbGetMyPermissions:(idToken)=>({action:'getMyPermissions',idToken}),
   qbCloudSnapshot:()=>({action:'snapshot'}),
@@ -542,6 +579,7 @@ var S={cases:new Map(),groups:new Map(),settings:{},ready:false,loadErr:false,
   q:'',type:'',session:'',councilor:'',scope:'active',sort:'updated',
   detailId:null,verId:null,gPicker:null,gq:'',idx:new Map(),
   saving:0,exportHeader:false,openTopics:new Set()};
+Object.assign(S,{docs:new Map(),docSettings:{},docRevision:0,dq:'',dpq:'',dPicker:null,dsel:{c:'',s:''},openCats:new Set(),openSubs:new Set(),openDocs:new Set(),catEdit:null,subEdit:null});
 var editor=null;
 
 /* ───────── 寫入（逐筆序列化、合併） ───────── */
@@ -643,12 +681,13 @@ function filteredCases(){
 }
 
 /* ───────── 路由 ───────── */
-function routeName(){var h=location.hash.slice(1);return h.indexOf('case-')===0?'case':(h==='topics'||h==='groups')?'topics':'list'}
+function routeName(){var h=location.hash.slice(1);return h==='docs'?'docs':h.indexOf('case-')===0?'case':(h==='topics'||h==='groups')?'topics':'list'}
 function route(){
   flushEditor();updateFoot();
   var h=location.hash.slice(1);
   S.gPicker=null;S.gq='';
   if(h.indexOf('case-')===0){S.detailId=h.slice(5);S.verId=null;renderDetail();setNav('list');}
+  else if(h==='docs'){S.detailId=null;S.dPicker=null;S.dpq='';S.catEdit=null;S.subEdit=null;renderDocs();setNav('docs');qbDocsLoad(true);}
   else if(h==='topics'||h==='groups'){S.detailId=null;renderTopics();setNav('topics');}
   else{S.detailId=null;renderList();setNav('list');}
   window.scrollTo(0,0);
@@ -767,11 +806,12 @@ function renderDetail(){
 '<p class="hint" style="margin:8px 0 0">可存放 Word（.docx）、PDF 或其他檔案，單檔上限 6 MB。</p>'+
 '<input type="file" id="upFile" hidden></section>'+
 
+   '<section class="card"><h2>簽核文件<span class="grow"></span><a class="btn small" href="#docs">前往簽文庫</a></h2><div id="docsBox"></div></section>'+
    '<section class="card"><h2>串連案件</h2><div id="groupsBox"></div></section>'+
    '<section class="card"><h2 id="sameTitle">此議員的其他題目</h2><div id="sameBox"></div></section>';
   fillTitle();setStatus('ok');$('#savestat').textContent='';
   if(S.flash){var fl=S.flash;S.flash=null;fl.forEach(function(id){var el=$('#'+id);if(el)el.classList.add('flash')});setTimeout(function(){fl.forEach(function(id){var el=$('#'+id);if(el)el.classList.remove('flash')})},6000)}
-  renderVersions();loadEditor();renderFiles();renderGroupsBox();renderSame();updateFname();
+  renderVersions();loadEditor();renderFiles();renderDocsBox();qbDocsLoad(false);renderGroupsBox();renderSame();updateFname();
   bindDetail();
 }
 function fld(id,label,inner,cls){return '<div class="f '+(cls||'')+'"><label for="'+id+'">'+label+'</label>'+inner+'</div>'}
@@ -1134,6 +1174,7 @@ function qbLoginOnce(){
       qbServerCall('qbGetMyPermissions',data.idToken).then(function(permissions){
         if(!permissions||!permissions.permissions||!permissions.permissions.download)throw new Error('此帳號沒有下載權限');
         qbLoginToken=data.idToken;
+        qbUpdateEditorButtons();
         finish(null,qbLoginToken);
       }).catch(function(err){finish(err)});
     }
@@ -1272,6 +1313,427 @@ function addToGroup(gid,cid){
 function refreshGroups(){
   if(S.detailId){renderGroupsBox();renderSame()}else if(routeName()==='topics'){renderTopicList()}
 }
+/* ───────── 簽文庫專用雲端橋接；與現有題庫資料、設定獨立 ───────── */
+var qbDocLoaded=false,qbDocLoading=null,qbDocPrivateToken='',qbDocError='',qbDocBusy=false,qbDocPreviewUrl='',qbDocOpening=false;
+function qbDocEditToken(){return qbCanSort()&&qbTokenRemaining(qbEditorToken)>0?qbEditorToken:''}
+function qbDocCanEdit(){return !!qbDocPrivateToken&&qbDocPrivateToken===qbDocEditToken()&&qbDocLoaded}
+function qbDocsStatusHTML(){return '<p class="hint">'+(qbDocError?esc(qbDocError)+' <button type="button" class="btn small" data-act="dretry">重試</button>':'正在載入簽文清單…')+'</p>'}
+function qbDocsApply(r,token){
+  if(!r||!Array.isArray(r.docs)||!Number.isSafeInteger(r.revision))throw new Error('簽文庫資料格式異常');
+  S.docs=new Map(r.docs.map(function(d){return [d.id,d]}));
+  S.docSettings=r.settings||{};S.docRevision=r.revision;
+  qbDocPrivateToken=token||'';qbDocLoaded=true;qbDocError='';
+  document.body.classList.toggle('qb-doc-edit',qbDocCanEdit());
+}
+function qbDocsRefresh(){
+  if(!S.ready)return;
+  if(routeName()==='docs'){if($('#docList'))renderDocList();else renderDocs();}
+  else if(S.detailId)renderDocsBox();
+}
+function qbDocsLoad(force){
+  if(!S.ready||qbDocBusy)return Promise.resolve();
+  var token=qbDocEditToken();
+  if(qbDocLoading)return qbDocLoading.then(function(){if(token!==qbDocPrivateToken&&qbDocLoaded)return qbDocsLoad(false)});
+  if(!force&&qbDocLoaded&&token===qbDocPrivateToken)return Promise.resolve();
+  qbDocError='';
+  qbDocLoading=qbServerCall('qbSignDocsList',token||null).then(function(r){
+    if(token!==qbDocEditToken())return;
+    qbDocsApply(r,token);qbDocsRefresh();
+    // Update the add form suggestions without resetting typed inputs.
+    var cat=$('#dl_cat'),sess=$('#dl_sess2');
+    if(cat)cat.outerHTML=catDatalist('dl_cat');if(sess)sess.outerHTML=sessDatalist('dl_sess2');
+  }).catch(function(e){
+    if(token!==qbDocEditToken())return;
+    qbDocError='簽文庫讀取失敗，請確認已部署新版 API。';qbDocLoaded=false;qbDocPrivateToken='';
+    S.docs=new Map();document.body.classList.remove('qb-doc-edit');qbDocsRefresh();
+    console.warn('簽文庫讀取失敗',e);
+  }).finally(function(){qbDocLoading=null;if(token!==qbDocEditToken()&&(routeName()==='docs'||S.detailId))qbDocsLoad(true)});
+  return qbDocLoading;
+}
+function qbDocsAuthChanged(){
+  if(!S.ready)return;
+  if(qbDocPrivateToken!==qbDocEditToken()){
+    // 登出或換帳號，立即移除前端持有的實際 Drive 連結。
+    S.docs.forEach(function(d){delete d.url});qbDocPrivateToken='';qbDocLoaded=false;
+    document.body.classList.remove('qb-doc-edit');
+    if(routeName()==='docs'||S.detailId){qbDocsRefresh();qbDocsLoad(true)}
+  }else if(routeName()==='docs'||S.detailId)qbDocsRefresh();
+}
+function saveDoc(d){d.updatedAt=today();d.hasFile=!!(d.url||'').trim()}
+function saveDocSettings(){} // 由單次交易統一寫入，避免拖曳造成多次 API 呼叫。
+async function qbDocMutate(fn){
+  if(!qbDocCanEdit()){toast('請先以授權編輯者登入');return}
+  if(qbDocBusy||qbDocLoading){toast('簽文資料處理中，請稍候');return false}
+  var token=qbDocPrivateToken,prev={docs:clone(Array.from(S.docs.values())),settings:clone(S.docSettings),revision:S.docRevision};
+  qbDocBusy=true;document.body.classList.add('qb-doc-busy');
+  try{
+    if(fn()===false)return;
+    var docs=clone(Array.from(S.docs.values())),settings=clone(S.docSettings);
+    if(JSON.stringify(docs)===JSON.stringify(prev.docs)&&JSON.stringify(settings)===JSON.stringify(prev.settings))return;
+    var r=await qbServerCall('qbSignDocsSave',token,{docs:docs,settings:settings,revision:prev.revision});
+    if(token!==qbDocEditToken())throw new Error('登入已變更');
+    if(r&&r.conflict){qbDocsApply(r.current,token);qbDocsRefresh();toast('其他人已更新簽文，已重新載入，請再操作一次');return}
+    qbDocsApply(r,token);qbDocsRefresh();toast('簽文資料已儲存');
+    var cat=$('#dl_cat'),sess=$('#dl_sess2');if(cat)cat.outerHTML=catDatalist('dl_cat');if(sess)sess.outerHTML=sessDatalist('dl_sess2');
+    return true;
+  }catch(e){
+    qbDocsApply(prev,token===qbDocEditToken()?token:'');
+    if(!qbDocCanEdit()){S.docs.forEach(function(d){delete d.url});qbDocsAuthChanged();}
+    qbDocsRefresh();toast('簽文未儲存：'+(e.message||e));console.warn(e);
+  }finally{qbDocBusy=false;document.body.classList.remove('qb-doc-busy')}
+}
+function qbDocInput(id){return ($('#'+id)||{}).value||''}
+function qbDocValidName(s){return !!s.trim()&&s.trim().length<=500}
+function qbDocValidGroup(s){return s.length<=200&&!/[\u0000-\u001f]/.test(s)&&!['__none','__nosub','__proto__','constructor','prototype'].includes(s)}
+function qbDocValidUrl(s){return !s||/^https:\/\/drive\.google\.com\/(?:file\/d\/[A-Za-z0-9_-]+(?:\/[^\s]*)?|open\?[^\s]*\bid=[A-Za-z0-9_-]+[^\s]*)$/i.test(s)}
+function qbDocCreate(fromCase){
+  var cat=qbDocInput(fromCase?'dnc':'dn_cat').trim(),sess=qbDocInput(fromCase?'dns':'dn_sess').trim(),name=qbDocInput(fromCase?'dnn':'dn_name').trim(),url=qbDocInput(fromCase?'dnu':'dn_url').trim(),c=fromCase?curCase():null;
+  if(!qbDocValidName(name)){toast('請輸入簽文名稱（最多 500 字）');return}
+  if(!qbDocValidGroup(cat)||!qbDocValidGroup(sess)){toast('項目或會期名稱不正確');return}
+  if(!qbDocValidUrl(url)){toast('請貼上 Google Drive PDF 檔案連結');return}
+  if(fromCase&&(!c||!Store.cloudIds.has(String(c.id)))){toast('請先儲存題目再連結簽文');return}
+  qbDocMutate(function(){var d=newDoc(name,url,c?[c.id]:[],cat);d.sess=sess;saveDoc(d);S.openCats.add(cat||NOCAT);S.openSubs.add((cat||NOCAT)+SEP+(sess||NOSUB));renderDocList();}).then(function(saved){
+    if(saved){
+      if($('#dn_name'))$('#dn_name').value='';if($('#dn_url'))$('#dn_url').value='';
+    }
+  });
+}
+function qbDocHandleClick(a,d,t){
+  var actions=['dretry','dopen','ddown','dtog','dsubtoggle','dtoggle','dall','dnew','dnewcase','dlink','dcrm','dcadd','dpick','ddel','dmove','drename','drencancel','drensave','dsubren','dsubcancel','dsubsave'];
+  if(!actions.includes(a))return false;
+  if(a==='dretry'){qbDocsLoad(true);return true}
+  if(a==='dopen'||a==='ddown'){qbDocOpen(d.d,a==='ddown');return true}
+  if(a==='dtog'){if(S.openDocs.has(d.d))S.openDocs.delete(d.d);else S.openDocs.add(d.d);renderDocList();return true}
+  if(a==='dsubtoggle'){var k=d.k+SEP+d.s;if(S.openSubs.has(k))S.openSubs.delete(k);else S.openSubs.add(k);renderDocList();return true}
+  if(a==='dtoggle'){if(S.openCats.has(d.k))S.openCats.delete(d.k);else S.openCats.add(d.k);renderDocList();return true}
+  if(a==='dall'){var all=d.v==='1';S.openCats=new Set(all?$$('.dsec').map(function(c){return c.dataset.cat}):[]);S.openSubs=new Set(all?$$('.dsub').map(function(c){return c.dataset.cat+SEP+c.dataset.sub}):[]);S.openDocs=new Set(all?Array.from(S.docs.keys()):[]);renderDocList();return true}
+  if(!qbDocCanEdit()||qbDocBusy)return true;
+  if(a==='dnew'||a==='dnewcase'){qbDocCreate(a==='dnewcase');return true}
+  if(a==='drename'){S.catEdit=d.k;renderDocList();return true}
+  if(a==='drencancel'){S.catEdit=null;renderDocList();return true}
+  if(a==='dsubren'){S.subEdit=d.k+SEP+d.s;renderDocList();return true}
+  if(a==='dsubcancel'){S.subEdit=null;renderDocList();return true}
+  if(a==='dpick'){S.dPicker=d.d||null;S.dpq='';renderDocList();return true}
+  if(a==='ddel'){armed(t,'再次點擊確認刪除',function(){qbDocMutate(function(){S.docs.delete(d.d);if(S.dPicker===d.d)S.dPicker=null;renderDocList()})});return true}
+  if(a==='drensave'||a==='dsubsave'){
+    var name=qbDocInput(a==='drensave'?'catRename':'subRename').trim();
+    if(!name||!qbDocValidGroup(name)){toast('請輸入有效名稱');return true}
+    qbDocMutate(function(){if(a==='drensave')renameCat(d.k,name);else renameSub(d.k,d.s,name)});return true
+  }
+  if(a==='dmove'){if(!tokens(S.dq).length)qbDocMutate(function(){moveCatStep(d.k,+d.d)});return true}
+  qbDocMutate(function(){
+    var doc=S.docs.get(a==='dlink'?qbDocInput('dsel_d'):d.d),c=a==='dlink'?curCase():S.cases.get(d.c);
+    if(!doc){toast('請選擇簽文');return false}
+    if(a==='dcrm')doc.caseIds=(doc.caseIds||[]).filter(function(id){return id!==d.c});
+    else if(c&&Store.cloudIds.has(String(c.id))){doc.caseIds=Array.from(new Set((doc.caseIds||[]).concat([c.id])))}
+    else {toast('請先儲存題目');return false}
+    saveDoc(doc);refreshDocs();
+  });return true;
+}
+function qbDocHandleChange(e){
+  var t=e.target;if(!qbDocCanEdit()||qbDocBusy)return;
+  if(t.id==='dsel_c'){S.dsel={c:t.value,s:''};renderDocsBox();return}
+  if(t.id==='dsel_s'){S.dsel.s=t.value;renderDocsBox();return}
+  var a=t.dataset||{},id=a.dcat||a.dsess||a.dname||a.durl,doc=S.docs.get(id);if(!doc)return;
+  var v=t.value.trim();
+  if((a.dname&&!qbDocValidName(v))||(a.durl&&!qbDocValidUrl(v))||(a.dsess&&!qbDocValidGroup(v))){toast('欄位格式不正確');renderDocList();return}
+  qbDocMutate(function(){
+    if(a.dcat){doc.cat=v===NOCAT?'':v;S.openCats.add(catKey(doc));S.openSubs.add(catKey(doc)+SEP+subKey(doc))}
+    if(a.dsess){doc.sess=v;S.openSubs.add(catKey(doc)+SEP+subKey(doc))}
+    if(a.dname)doc.name=v;if(a.durl)doc.url=v;
+    saveDoc(doc);renderDocList();
+  });
+}
+function qbDocHandleKey(e){
+  if(e.target.id!=='catRename'&&e.target.id!=='subRename')return;
+  if(e.key==='Enter'||e.key==='Escape'){
+    e.preventDefault();var act=e.target.id==='catRename'?'dren':'dsub';
+    var btn=$('[data-act="'+act+(e.key==='Enter'?'save':'cancel')+'"]');if(btn)btn.click();
+  }
+}
+function qbDocsClosePreview(){if(qbDocPreviewUrl){URL.revokeObjectURL(qbDocPreviewUrl);qbDocPreviewUrl='';var node=$('#qbDocPreview');if(node)$('#modal').innerHTML=''}}
+async function qbDocOpen(id,download){
+  if(qbDocOpening)return;
+  var d=S.docs.get(id);if(!d||!d.hasFile){toast('尚未填寫簽文連結');return}
+  qbDocOpening=true;
+  try{
+    var token=await qbLoginOnce();toast('正在讀取簽核文件…');
+    var r=await qbServerCall('qbSignDocsDownload',token,id);
+    if(qbLoginToken!==token&&qbEditorToken!==token)throw new Error('已登出，請重新登入');
+    if(qbTokenRemaining(token)<=0)throw new Error('登入已到期，請重新登入');
+    var raw=atob(r.base64),bytes=new Uint8Array(raw.length);
+    for(var i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+    var blob=new Blob([bytes],{type:'application/pdf'});
+    if(download){if(await downloadBlob(r.name||d.name+'.pdf',blob))toast('已下載簽文');return}
+    qbDocsClosePreview();qbDocPreviewUrl=URL.createObjectURL(blob);
+    $('#modal').innerHTML='<div id="qbDocPreview" class="overlay"><div class="modal qb-doc-preview" role="dialog" aria-label="簽文預覽"><h2>'+esc(d.name)+'</h2><div class="drow" style="margin:8px 0"><a class="btn small" href="'+esc(qbDocPreviewUrl)+'" target="_blank" rel="noopener">在新分頁開啟</a><a class="btn small" href="'+esc(qbDocPreviewUrl)+'" download="'+esc(r.name||d.name+'.pdf')+'">下載 PDF</a><button class="btn small" type="button" data-act="mclose">關閉</button></div><iframe title="簽核文件 PDF 預覽" src="'+esc(qbDocPreviewUrl)+'"></iframe></div></div>';
+  }catch(e){toast('無法開啟簽文：'+(e.message||e));console.warn(e)}
+  finally{qbDocOpening=false}
+}
+
+/* ───────── 簽文庫（只記名稱與連結，檔案放在雲端硬碟或公文系統） ───────── */
+function docsOf(id){var r=[];S.docs.forEach(function(d){if((d.caseIds||[]).indexOf(id)>=0)r.push(d)});return r.sort(function(a,b){return (a.name||'').localeCompare(b.name||'','zh-Hant')})}
+function docOpenHTML(d){
+  if(!d.hasFile&&!d.url)return '<span class="hint">未填連結</span>';
+  var logged=qbTokenRemaining(qbEditorToken||qbLoginToken||'')>0;
+  return '<button type="button" class="btn small" data-act="dopen" data-d="'+esc(d.id)+'">'+(logged?'開啟簽文':'登入後開啟')+'</button> <button type="button" class="btn small" data-act="ddown" data-d="'+esc(d.id)+'">'+(logged?'下載':'登入後下載')+'</button>';
+}
+function caseChip(c,d){return '<span class="dchip"><a href="#case-'+esc(c.id)+'" title="'+esc(c.subject||'')+'">'+esc((who(c)?who(c)+'｜':'')+(c.subject||'（未填事項）').slice(0,40))+'</a>'+(d&&qbDocCanEdit()?'<button type="button" data-act="dcrm" data-d="'+esc(d.id)+'" data-c="'+esc(c.id)+'" title="取消連結" aria-label="取消連結">✕</button>':'')+'</span>'}
+function linkPickerHTML(others){
+  if(!others.length)return '';
+  var m=catMap(others),ck=orderedCats(m),sel=S.dsel;
+  if(ck.indexOf(sel.c)<0)sel.c='';
+  var h='<div class="addgrp" style="margin-top:12px"><select id="dsel_c" aria-label="項目"><option value="">連結既有簽文：先選項目…</option>'+ck.map(function(k){return '<option value="'+esc(k)+'"'+(sel.c===k?' selected':'')+'>'+esc(catLabel(k))+'（'+m[k].length+'）</option>'}).join('')+'</select>';
+  if(sel.c){
+    var sm=Object.create(null);m[sel.c].forEach(function(d){var k=subKey(d);(sm[k]=sm[k]||[]).push(d)});
+    var sk=orderedSubs(Object.keys(sm),sel.c);
+    if(sk.length===1&&!sel.s)sel.s=sk[0];
+    if(sk.indexOf(sel.s)<0)sel.s='';
+    h+='<select id="dsel_s" aria-label="會期"><option value="">再選會期…</option>'+sk.map(function(k){return '<option value="'+esc(k)+'"'+(sel.s===k?' selected':'')+'>'+esc(subLabel(k))+'（'+sm[k].length+'）</option>'}).join('')+'</select>';
+    if(sel.s){
+      var ds=sm[sel.s].slice().sort(ordCmp);
+      h+='<select id="dsel_d" aria-label="簽文" style="min-width:260px;flex:1"><option value="">選擇要連結的簽文…</option>'+ds.map(function(d){return '<option value="'+esc(d.id)+'">'+esc(d.name||'（未命名）')+'</option>'}).join('')+'</select><button type="button" class="btn small" data-act="dlink">連結</button>';
+    }
+  }
+  return h+'</div>';
+}
+function renderDocsBox(){
+  var box=$('#docsBox');if(!box)return;
+  var c=curCase();if(!c)return;
+  if(!qbDocLoaded){box.innerHTML=qbDocsStatusHTML();return;}
+  var mine=docsOf(c.id),others=[];S.docs.forEach(function(d){if((d.caseIds||[]).indexOf(c.id)<0)others.push(d)});
+  others.sort(function(a,b){return (a.name||'').localeCompare(b.name||'','zh-Hant')});
+  box.innerHTML=(mine.length?'<ul class="rel">'+mine.map(function(d){return '<li><b style="flex:1;min-width:180px">'+esc(d.name||'（未命名簽文）')+'</b>'+docOpenHTML(d)+'<span class="hint">共 '+(d.caseIds||[]).filter(function(id){return S.cases.has(id)}).length+' 題</span><button type="button" class="btn small qb-doc-edit-only" data-act="dcrm" data-d="'+esc(d.id)+'" data-c="'+esc(c.id)+'">取消連結</button></li>'}).join('')+'</ul>':'<p class="hint" style="margin:0 0 12px">這個題目還沒有連結簽文。</p>')+
+    (qbDocCanEdit()&&Store.cloudIds.has(String(c.id))?linkPickerHTML(others)+
+    '<div class="addgrp" style="margin-top:10px"><input type="text" id="dnc" list="dl_cat2" placeholder="項目名稱">'+catDatalist('dl_cat2')+'<input type="text" id="dns" list="dl_sess4" placeholder="會期（可留空）" style="min-width:110px;max-width:150px">'+sessDatalist('dl_sess4')+'<input type="text" id="dnn" placeholder="簽文名稱（含奉核日期）"><input type="text" id="dnu" placeholder="Google Drive PDF 連結"><button type="button" class="btn small" data-act="dnewcase">新增並連結</button></div>':'');
+}
+function newDoc(name,url,caseIds,cat){
+  var d={id:uid('d'),cat:(cat||'').trim(),name:name,url:url,caseIds:caseIds||[],updatedAt:today()};
+  S.docs.set(d.id,d);return d;
+}
+var NOCAT='__none';
+function catKey(d){return (d.cat||'').trim()||NOCAT}
+function catLabel(k){return k===NOCAT?'未分類':k}
+function catMap(list){var m=Object.create(null);list.forEach(function(d){var k=catKey(d);(m[k]=m[k]||[]).push(d)});return m}
+function allDocsArr(){var a=[];S.docs.forEach(function(d){a.push(d)});return a}
+function orderedCats(m){
+  var order=(S.docSettings&&Array.isArray(S.docSettings.docCatOrder))?S.docSettings.docCatOrder:[],res=[];
+  order.forEach(function(k){if(m[k]&&k!==NOCAT&&res.indexOf(k)<0)res.push(k)});
+  Object.keys(m).filter(function(k){return k!==NOCAT&&res.indexOf(k)<0}).sort(function(a,b){return a.localeCompare(b,'zh-Hant',{numeric:true})}).forEach(function(k){res.push(k)});
+  if(m[NOCAT])res.push(NOCAT);
+  return res;
+}
+function catDatalist(id){return '<datalist id="'+id+'">'+orderedCats(catMap(allDocsArr())).filter(function(k){return k!==NOCAT}).map(function(k){return '<option value="'+esc(k)+'">'}).join('')+'</datalist>'}
+var NOSUB='__nosub',SEP='\u0001';
+function subKey(d){return (d.sess||'').trim()||NOSUB}
+function subLabel(k){return k===NOSUB?'未分會期':k}
+function orderedSubs(keys,cat){
+  var order=(S.docSettings&&S.docSettings.docSubOrder&&Array.isArray(S.docSettings.docSubOrder[cat]))?S.docSettings.docSubOrder[cat]:[],pre=[];
+  order.forEach(function(k){if(keys.indexOf(k)>=0&&k!==NOSUB&&pre.indexOf(k)<0)pre.push(k)});
+  var real=pre.concat(keys.filter(function(k){return k!==NOSUB&&pre.indexOf(k)<0}).sort(function(a,b){return b.localeCompare(a,'zh-Hant',{numeric:true})}));
+  if(keys.indexOf(NOSUB)>=0)real.push(NOSUB);return real;
+}
+function sessDatalist(id){var m=Object.create(null);S.docs.forEach(function(d){var k=(d.sess||'').trim();if(k)m[k]=1});return '<datalist id="'+id+'">'+Object.keys(m).sort(function(a,b){return b.localeCompare(a,'zh-Hant',{numeric:true})}).map(function(k){return '<option value="'+esc(k)+'">'}).join('')+'</datalist>'}
+function renderDocs(){
+  var app=$('#app');
+  if(!S.ready){app.innerHTML='<div class="empty">載入中…</div>';return}
+  app.innerHTML='<div class="dhead"><h1>簽文庫</h1></div>'+
+    '<p class="hint" style="margin:-6px 0 14px">簽文清單可直接檢視；開啟及下載 PDF 須登入 Google。PDF 另存簽核文件專用資料夾。分「項目 → 會期」兩層收納，項目可拖曳排序、改名；一份簽文可連結多個題目，一個題目也可連結多份簽文。</p>'+
+    '<section class="card qb-doc-edit-only" id="qbDocAdd"><h2>新增簽文</h2><div class="drow"><input type="text" id="dn_cat" list="dl_cat" placeholder="項目名稱（例：02【市長擬答表】）" style="flex:1.3">'+catDatalist('dl_cat')+'<input type="text" id="dn_sess" list="dl_sess2" placeholder="會期（例：4-7，可留空）" style="flex:.7;min-width:130px">'+sessDatalist('dl_sess2')+'<input type="text" id="dn_name" placeholder="簽文名稱（含奉核日期）" style="flex:1.6"><input type="text" id="dn_url" placeholder="Google Drive PDF 連結" style="flex:2"><button type="button" class="btn primary" data-act="dnew">新增</button></div></section>'+
+    '<div class="controls" style="grid-template-columns:minmax(0,1fr)"><div class="search"><input id="dsq" type="text" placeholder="搜尋項目、會期、簽文名稱…" value="'+esc(S.dq)+'" autocomplete="off"></div></div>'+
+    '<div class="scope" id="dscope"></div><div id="docList"></div>';
+  renderDocList();
+}
+function grpOf(d){return catKey(d)+SEP+subKey(d)}
+function nameDate(n){var m=/(?:^|\D)(\d{3})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?!\d)/.exec(n||'');return m?m[1]+m[2]+m[3]:''}
+function ordCmp(a,b){
+  var x=typeof a.ord==='number',y=typeof b.ord==='number';
+  if(x&&y&&a.ord!==b.ord)return a.ord-b.ord;
+  if(x!==y)return x?-1:1;
+  var da=nameDate(a.name),db=nameDate(b.name);
+  if(da&&db&&da!==db)return da<db?-1:1;
+  if(!!da!==!!db)return da?-1:1;
+  return (a.name||'').localeCompare(b.name||'','zh-Hant',{numeric:true});
+}
+function docLineHTML(d){
+  var n=(d.caseIds||[]).filter(function(id){return S.cases.has(id)}).length;
+  return '<div class="dline" data-doc="'+esc(d.id)+'" data-grp="'+esc(grpOf(d))+'"><button type="button" class="ddgrip" draggable="true" aria-label="拖曳調整順序" title="拖曳調整順序">⠿</button><button type="button" class="chev" data-act="dtog" data-d="'+esc(d.id)+'" aria-expanded="false" aria-label="展開簽文">▸</button>'+
+    '<button type="button" class="linkbtn dlname" data-act="dtog" data-d="'+esc(d.id)+'">'+esc(d.name||'（未命名簽文）')+'</button>'+
+    '<span class="hint">'+(n?'連結 '+n+' 題':'未連結題目')+'</span><span class="grow"></span><span id="dopen_'+esc(d.id)+'">'+docOpenHTML(d)+'</span></div>';
+}
+function docCardHTML(d,catKeys){
+  if(!qbDocCanEdit()){
+    var links=(d.caseIds||[]).map(function(id){return S.cases.get(id)}).filter(Boolean);
+    return '<div class="dcard"><div class="drow"><button type="button" class="chev" data-act="dtog" data-d="'+esc(d.id)+'">▾</button><b>'+esc(d.name)+'</b><span class="grow"></span>'+docOpenHTML(d)+'</div><div class="hint">連結的題目（'+links.length+'）</div><div class="dchips">'+links.map(function(c){return caseChip(c,null)}).join('')+'</div></div>';
+  }
+  var cs=(d.caseIds||[]).map(function(id){return S.cases.get(id)}).filter(Boolean);
+  var h='<div class="dcard" data-doc="'+esc(d.id)+'" data-grp="'+esc(grpOf(d))+'">'+
+    '<div class="drow"><button type="button" class="ddgrip" draggable="true" aria-label="拖曳調整順序" title="拖曳調整順序">⠿</button><button type="button" class="chev" data-act="dtog" data-d="'+esc(d.id)+'" aria-expanded="true" aria-label="收合簽文">▾</button><input type="text" data-dname="'+esc(d.id)+'" value="'+esc(d.name||'')+'" placeholder="簽文名稱" aria-label="簽文名稱" style="font-weight:700;flex:2">'+
+    '<select data-dcat="'+esc(d.id)+'" aria-label="所屬項目" style="flex:1;min-width:140px">'+catKeys.map(function(k){return '<option value="'+esc(k)+'"'+(k===catKey(d)?' selected':'')+'>'+esc(catLabel(k))+'</option>'}).join('')+'</select>'+
+    '<input type="text" data-dsess="'+esc(d.id)+'" list="dl_sess3" value="'+esc(d.sess||'')+'" placeholder="會期（可留空）" aria-label="會期" style="flex:.6;min-width:110px;max-width:160px"></div>'+
+    '<div class="drow"><input type="text" data-durl="'+esc(d.id)+'" value="'+esc(d.url||'')+'" placeholder="Google Drive PDF 連結" aria-label="連結"><span id="dopen_'+esc(d.id)+'">'+docOpenHTML(d)+'</span><button type="button" class="btn small danger" data-act="ddel" data-d="'+esc(d.id)+'">刪除簽文</button></div>'+
+    '<div class="hint">連結的題目（'+cs.length+'）</div>'+
+    (cs.length?'<div class="dchips">'+cs.map(function(c){return caseChip(c,d)}).join('')+'</div>':'');
+  if(S.dPicker===d.id){
+    var tk=tokens(S.dpq),res=[];
+    S.cases.forEach(function(c){if((d.caseIds||[]).indexOf(c.id)>=0)return;if(tk.length&&matchScore(c,tk)<0)return;res.push(c)});
+    sortCases(res);
+    h+='<div class="picker"><input type="text" id="dpsearch" placeholder="搜尋要連結的題目（事項、議員、關鍵字、內容）" value="'+esc(S.dpq)+'">'+
+      (res.length?res.slice(0,8).map(function(c){return '<div class="mem"><span class="t">'+esc((who(c)?who(c)+'｜':'')+(c.subject||'（未填事項）').slice(0,70))+'</span><span class="pill '+typeCls(c.type)+'">'+esc(c.type||'')+'</span><span class="hint num">'+roc(c.qDate)+'</span><button type="button" class="btn small" data-act="dcadd" data-d="'+esc(d.id)+'" data-c="'+esc(c.id)+'" style="margin-left:auto">連結</button></div>'}).join('')+(res.length>8?'<p class="hint" style="margin:6px 0 0">還有 '+(res.length-8)+' 題，請輸入關鍵字縮小範圍。</p>':''):'<p class="hint" style="margin:0">沒有符合的題目。</p>')+
+      '<div style="margin-top:8px"><button type="button" class="btn small" data-act="dpick" data-d="">完成</button></div></div>';
+  }else h+='<div><button type="button" class="btn small" data-act="dpick" data-d="'+esc(d.id)+'">＋ 連結題目</button></div>';
+  return h+'</div>';
+}
+function docItemHTML(d,allKeys,forceOpen){return (forceOpen||S.openDocs.has(d.id))?docCardHTML(d,allKeys):docLineHTML(d)}
+function renderDocList(){
+  var box=$('#docList');if(!box)return;if(!qbDocLoaded){box.innerHTML=qbDocsStatusHTML();return;}
+  var toks=tokens(S.dq),list=[];
+  S.docs.forEach(function(d){var t=((d.cat||'')+' '+(d.sess||'')+' '+(d.name||'')).toLowerCase();if(toks.every(function(k){return t.indexOf(k)>=0}))list.push(d)});
+  list.sort(function(a,b){return (a.name||'').localeCompare(b.name||'','zh-Hant',{numeric:true})});
+  var sc=$('#dscope');if(sc)sc.innerHTML=toks.length?'<span>搜尋中，已自動展開符合的項目</span>':'<button type="button" class="linkbtn" data-act="dall" data-v="1">全部展開</button><button type="button" class="linkbtn" data-act="dall" data-v="0">全部收合</button>';
+  if(!list.length){box.innerHTML='<div class="empty">'+(S.docs.size?'沒有符合的簽文。':'還沒有簽文。在上方輸入項目名稱、簽文名稱和連結，按「新增」。')+'</div>';return}
+  var map=catMap(list),keys=orderedCats(map),allKeys=orderedCats(catMap(allDocsArr()));
+  var movable=keys.filter(function(k){return k!==NOCAT});
+  var searching=toks.length>0;
+  box.innerHTML=sessDatalist('dl_sess3')+keys.map(function(k){
+    var ds=map[k],open=searching||S.openCats.has(k),mi=movable.indexOf(k),editing=S.catEdit===k&&k!==NOCAT;
+    var head='<header class="thead">'+(k===NOCAT?'':'<button type="button" class="dgrip" draggable="true" aria-label="拖曳調整順序" title="拖曳調整順序">⠿</button>')+
+      '<h2 class="tt">'+(editing?
+        '<span class="drow"><input type="text" id="catRename" value="'+esc(k)+'" data-old="'+esc(k)+'" aria-label="項目名稱"><button type="button" class="btn small primary" data-act="drensave" data-k="'+esc(k)+'">儲存</button><button type="button" class="btn small" data-act="drencancel">取消</button></span>':
+        '<button type="button" class="tmain" data-act="dtoggle" data-k="'+esc(k)+'" aria-expanded="'+open+'"><span class="chev" aria-hidden="true">'+(open?'▾':'▸')+'</span><span class="tname">'+esc(catLabel(k))+' <span class="hint">'+ds.length+' 份</span></span></button>')+'</h2>'+
+      (k===NOCAT||editing?'':'<button type="button" class="btn small" data-act="drename" data-k="'+esc(k)+'">改名</button><button type="button" class="mv" data-act="dmove" data-k="'+esc(k)+'" data-d="-1" aria-label="上移"'+(mi<=0?' disabled':'')+'>↑</button><button type="button" class="mv" data-act="dmove" data-k="'+esc(k)+'" data-d="1" aria-label="下移"'+(mi>=movable.length-1?' disabled':'')+'>↓</button>')+'</header>';
+    ds=ds.slice().sort(ordCmp);
+    var sm=Object.create(null);ds.forEach(function(d){var s=subKey(d);(sm[s]=sm[s]||[]).push(d)});
+    var sks=orderedSubs(Object.keys(sm),k),body;
+    if(sks.length===1&&sks[0]===NOSUB)body=ds.map(function(d){return docItemHTML(d,allKeys,searching&&ds.length<=3)}).join('');
+    else body=sks.map(function(sk){
+      var sd=sm[sk],sOpen=searching||S.openSubs.has(k+SEP+sk),sEdit=S.subEdit===k+SEP+sk&&sk!==NOSUB;
+      return '<div class="dsub" data-cat="'+esc(k)+'" data-sub="'+esc(sk)+'"><div class="dsubh">'+(sk===NOSUB?'':'<button type="button" class="dsgrip" draggable="true" aria-label="拖曳調整順序" title="拖曳調整順序">⠿</button>')+(sEdit?
+        '<span class="drow"><input type="text" id="subRename" value="'+esc(sk)+'" data-old="'+esc(sk)+'" data-cat="'+esc(k)+'" aria-label="會期名稱"><button type="button" class="btn small primary" data-act="dsubsave" data-k="'+esc(k)+'" data-s="'+esc(sk)+'">儲存</button><button type="button" class="btn small" data-act="dsubcancel">取消</button></span>':
+        '<button type="button" class="tmain" data-act="dsubtoggle" data-k="'+esc(k)+'" data-s="'+esc(sk)+'" aria-expanded="'+sOpen+'"><span class="chev" aria-hidden="true">'+(sOpen?'▾':'▸')+'</span><span class="dsubname">📁 '+esc(subLabel(sk))+' <span class="hint">'+sd.length+' 份</span></span></button>'+(sk===NOSUB?'':'<button type="button" class="btn small" data-act="dsubren" data-k="'+esc(k)+'" data-s="'+esc(sk)+'">改名</button>'))+
+        '</div><div class="dsubb"'+(sOpen?'':' hidden')+'>'+sd.map(function(d){return docItemHTML(d,allKeys,false)}).join('')+'</div></div>';
+    }).join('');
+    return '<section class="tcard dsec" data-cat="'+esc(k)+'">'+head+'<div class="tbody"'+(open?'':' hidden')+' style="padding-top:10px">'+body+'</div></section>';
+  }).join('');
+  if(S.dPicker){var ps=$('#dpsearch');if(ps){ps.focus();ps.setSelectionRange(ps.value.length,ps.value.length)}}
+  if(S.catEdit){var ci=$('#catRename');if(ci&&document.activeElement!==ci){ci.focus();ci.select()}}
+  if(S.subEdit){var si=$('#subRename');if(si&&document.activeElement!==si){si.focus();si.select()}}
+}
+function renameSub(cat,oldS,newName){
+  newName=(newName||'').trim();S.subEdit=null;
+  if(!newName||newName===oldS){renderDocList();return}
+  S.docs.forEach(function(d){if(catKey(d)===cat&&subKey(d)===oldS){d.sess=newName;saveDoc(d)}});
+  var so=S.docSettings.docSubOrder&&S.docSettings.docSubOrder[cat];
+  if(so){var si0=so.indexOf(oldS);if(si0>=0){var dup=so.indexOf(newName)>=0;if(dup)so.splice(si0,1);else so[si0]=newName;saveDocSettings()}}
+  if(S.openSubs.has(cat+SEP+oldS)){S.openSubs.delete(cat+SEP+oldS);S.openSubs.add(cat+SEP+newName)}
+  renderDocList();
+}
+function moveCat(key,target,after){
+  var full=orderedCats(catMap(allDocsArr())).filter(function(k){return k!==NOCAT});
+  var i=full.indexOf(key);if(i<0)return;full.splice(i,1);
+  var j=full.indexOf(target);if(j<0)j=full.length;else if(after)j++;
+  full.splice(j,0,key);
+  S.docSettings.docCatOrder=full;saveDocSettings();renderDocList();
+}
+function moveCatStep(key,dir){
+  var keys=$$('.dsec').map(function(c){return c.dataset.cat}).filter(function(k){return k!==NOCAT});
+  var i=keys.indexOf(key),j=i+dir;if(i<0||j<0||j>=keys.length)return;
+  moveCat(key,keys[j],dir>0);
+}
+function renameCat(oldK,newName){
+  newName=(newName||'').trim();S.catEdit=null;
+  if(!newName||newName===oldK){renderDocList();return}
+  var existed=allDocsArr().some(function(d){return catKey(d)===newName});
+  S.docs.forEach(function(d){if(catKey(d)===oldK){d.cat=newName;saveDoc(d)}});
+  var order=(S.docSettings.docCatOrder||[]).slice(),i=order.indexOf(oldK);
+  if(i>=0){if(existed)order.splice(i,1);else order[i]=newName;S.docSettings.docCatOrder=order;saveDocSettings()}
+  if(S.docSettings.docSubOrder&&Object.prototype.hasOwnProperty.call(S.docSettings.docSubOrder,oldK)){
+    var oldOrder=S.docSettings.docSubOrder[oldK]||[],newOrder=S.docSettings.docSubOrder[newName]||[];
+    S.docSettings.docSubOrder[newName]=Array.from(new Set(newOrder.concat(oldOrder)));delete S.docSettings.docSubOrder[oldK];
+  }
+  if(S.openCats.has(oldK)){S.openCats.delete(oldK);S.openCats.add(newName)}
+  renderDocList();
+}
+var dragSub=null;
+function clearSubDrop(){$$('.dsub.drop-before,.dsub.drop-after').forEach(function(c){c.classList.remove('drop-before','drop-after')})}
+function moveSub(cat,key,target,after){
+  var subs=Object.create(null);allDocsArr().forEach(function(d){if(catKey(d)===cat)subs[subKey(d)]=1});
+  var full=orderedSubs(Object.keys(subs),cat).filter(function(k){return k!==NOSUB});
+  var i=full.indexOf(key);if(i<0)return;full.splice(i,1);
+  var j=full.indexOf(target);if(j<0)j=full.length;else if(after)j++;
+  full.splice(j,0,key);
+  S.docSettings.docSubOrder=Object.assign(Object.create(null),S.docSettings.docSubOrder||{});S.docSettings.docSubOrder[cat]=full;saveDocSettings();renderDocList();
+}
+document.addEventListener('dragstart',function(e){
+  if(!qbDocCanEdit()||qbDocBusy||tokens(S.dq).length)return;var g=e.target.closest&&e.target.closest('.dsgrip');if(!g)return;
+  var sb=g.closest('.dsub');dragSub={c:sb.dataset.cat,s:sb.dataset.sub};
+  e.dataTransfer.effectAllowed='move';
+  try{e.dataTransfer.setData('text/plain',dragSub.s);e.dataTransfer.setDragImage(sb.querySelector('.dsubh'),20,16)}catch(x){}
+  sb.classList.add('dragging');
+});
+document.addEventListener('dragover',function(e){
+  if(!dragSub)return;var sb=e.target.closest&&e.target.closest('.dsub');if(!sb||sb.dataset.cat!==dragSub.c)return;
+  e.preventDefault();clearSubDrop();var h=sb.querySelector('.dsubh').getBoundingClientRect();
+  sb.classList.add(e.clientY>h.bottom?'drop-after':'drop-before');
+});
+document.addEventListener('drop',function(e){
+  if(!dragSub)return;var sb=e.target.closest&&e.target.closest('.dsub');if(!sb||sb.dataset.cat!==dragSub.c)return;
+  e.preventDefault();var h=sb.querySelector('.dsubh').getBoundingClientRect(),after=e.clientY>h.bottom,ds=dragSub;
+  dragSub=null;clearSubDrop();if(sb.dataset.sub!==ds.s&&sb.dataset.sub!==NOSUB)qbDocMutate(function(){moveSub(ds.c,ds.s,sb.dataset.sub,after)});
+});
+document.addEventListener('dragend',function(){dragSub=null;clearSubDrop();$$('.dsub.dragging').forEach(function(c){c.classList.remove('dragging')})});
+var dragDoc=null;
+function clearDocDrop(){$$('.dline.drop-before,.dline.drop-after,.dcard.drop-before,.dcard.drop-after').forEach(function(c){c.classList.remove('drop-before','drop-after')})}
+function moveDoc(id,target,after){
+  var d=S.docs.get(id),t=S.docs.get(target);if(!d||!t||grpOf(d)!==grpOf(t))return;
+  var g=grpOf(d),arr=allDocsArr().filter(function(x){return grpOf(x)===g}).sort(ordCmp);
+  var i=arr.indexOf(d);arr.splice(i,1);var j=arr.indexOf(t);if(after)j++;arr.splice(j,0,d);
+  arr.forEach(function(x,k){if(x.ord!==k*10){x.ord=k*10;saveDoc(x)}});
+  renderDocList();
+}
+document.addEventListener('dragstart',function(e){
+  if(!qbDocCanEdit()||qbDocBusy||tokens(S.dq).length)return;var g=e.target.closest&&e.target.closest('.ddgrip');if(!g)return;
+  var it=g.closest('[data-doc]');dragDoc=it.dataset.doc;
+  e.dataTransfer.effectAllowed='move';
+  try{e.dataTransfer.setData('text/plain',dragDoc);e.dataTransfer.setDragImage(it,20,16)}catch(x){}
+  it.classList.add('dragging');
+});
+document.addEventListener('dragover',function(e){
+  if(dragDoc==null)return;var it=e.target.closest&&e.target.closest('[data-doc][data-grp]');if(!it)return;
+  var me=S.docs.get(dragDoc);if(!me||grpOf(me)!==it.dataset.grp)return;
+  e.preventDefault();clearDocDrop();var r=it.getBoundingClientRect();
+  it.classList.add(e.clientY>r.top+r.height/2?'drop-after':'drop-before');
+});
+document.addEventListener('drop',function(e){
+  if(dragDoc==null)return;var it=e.target.closest&&e.target.closest('[data-doc][data-grp]');if(!it)return;
+  e.preventDefault();var r=it.getBoundingClientRect(),after=e.clientY>r.top+r.height/2,k=dragDoc,t=it.dataset.doc;
+  dragDoc=null;clearDocDrop();if(t!==k)qbDocMutate(function(){moveDoc(k,t,after)});
+});
+document.addEventListener('dragend',function(){dragDoc=null;clearDocDrop();$$('.dline.dragging,.dcard.dragging').forEach(function(c){c.classList.remove('dragging')})});
+var dragCat=null;
+function clearCatDrop(){$$('.dsec.drop-before,.dsec.drop-after').forEach(function(c){c.classList.remove('drop-before','drop-after')})}
+document.addEventListener('dragstart',function(e){
+  if(!qbDocCanEdit()||qbDocBusy||tokens(S.dq).length)return;var g=e.target.closest&&e.target.closest('.dgrip');if(!g)return;
+  var card=g.closest('.dsec');dragCat=card.dataset.cat;
+  e.dataTransfer.effectAllowed='move';
+  try{e.dataTransfer.setData('text/plain',dragCat);e.dataTransfer.setDragImage(card,24,20)}catch(x){}
+  card.classList.add('dragging');
+});
+document.addEventListener('dragover',function(e){
+  if(dragCat==null)return;var card=e.target.closest&&e.target.closest('.dsec');if(!card)return;
+  e.preventDefault();clearCatDrop();var r=card.getBoundingClientRect();
+  card.classList.add(e.clientY>r.top+r.height/2?'drop-after':'drop-before');
+});
+document.addEventListener('drop',function(e){
+  if(dragCat==null)return;var card=e.target.closest&&e.target.closest('.dsec');if(!card)return;
+  e.preventDefault();var r=card.getBoundingClientRect(),after=e.clientY>r.top+r.height/2,tk=card.dataset.cat,k=dragCat;
+  dragCat=null;clearCatDrop();if(tk!==k&&tk!==NOCAT)qbDocMutate(function(){moveCat(k,tk,after)});
+});
+document.addEventListener('dragend',function(){dragCat=null;clearCatDrop();$$('.dsec.dragging').forEach(function(c){c.classList.remove('dragging')})});
+function refreshDocs(){
+  if(S.detailId)renderDocsBox();else if(routeName()==='docs')renderDocList();
+}
+
 /* ───────── 主題檢視 ───────── */
 function topicKey(c){return (c.topic||'').trim()||NOTOPIC}
 function topicLabel(k){return k===NOTOPIC?'未分類主題':k}
@@ -1453,7 +1915,7 @@ function openSettings(){
     (sess.length?sess.map(function(s){return '<label class="ck"><input type="checkbox" value="'+esc(s)+'"'+(act.indexOf(s)>=0?' checked':'')+'> '+esc(s)+'</label>'}).join(''):'<p class="hint">還沒有任何會期，請先新增題目。</p>')+
     '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button type="button" class="btn primary" data-act="msave">儲存</button><button type="button" class="btn" data-act="mauto">改回自動（最新會期）</button><button type="button" class="btn" data-act="mclose">取消</button></div></div></div>';
 }
-function closeModal(){$('#modal').innerHTML=''}
+function closeModal(){qbDocsClosePreview();$('#modal').innerHTML=''}
 
 /* ───────── Word 匯出（自行產生 .docx） ───────── */
 function xe(s){return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
@@ -2026,12 +2488,13 @@ function qbUpdateEditorButtons(){
   if(login)login.hidden=active;
   if(logout)logout.hidden=!active;
   if(S.ready&&routeName()==='topics'&&$('#topicList'))renderTopicList();
+  qbDocsAuthChanged();
 }
 function qbLogoutEditor(){
   // 僅清除此題庫的登入狀態，不登出 Google 帳號。
   flushEditor();
-  if(S.saving>0||pending.size>0||failedSaves.size>0){toast('尚有未儲存資料，請先完成儲存');return}
-  qbEditorToken=null;qbLoginToken=null;qbSessionEmail='';qbOwnerVerified=false;qbUpdateBackupVisibility();qbSessionNotice();
+  if(qbDocBusy||S.saving>0||pending.size>0||failedSaves.size>0){toast('尚有未儲存資料，請先完成儲存');return}
+  qbDocsClosePreview();qbEditorToken=null;qbLoginToken=null;qbSessionEmail='';qbOwnerVerified=false;qbUpdateBackupVisibility();qbSessionNotice();
   try{sessionStorage.removeItem('kpl-qb-editor-token')}catch(e){}
   document.body.classList.remove('qb-editor');
   var banner=document.getElementById('qbEditBanner');
@@ -2133,6 +2596,7 @@ document.addEventListener('click',function(e){
     return;
   }
   var a=t.dataset.act,d=t.dataset;
+  if(qbDocHandleClick(a,d,t))return;
   if(a==='bkgo')return;
   if(['settings','msave','mauto','tmove','gadd','gjoin','gremove','gdel','gpick'].includes(a)&&!qbCanSort())return;
   if(!document.body.classList.contains('qb-editor')){
@@ -2178,6 +2642,8 @@ document.addEventListener('click',function(e){
   }
 });
 document.addEventListener('input',function(e){
+  if(e.target.id==='dsq'){S.dq=e.target.value;renderDocList();return}
+  if(e.target.id==='dpsearch'){S.dpq=e.target.value;renderDocList();return}
   if(e.target.id==='gsearch'){S.gq=e.target.value;refreshGroups()}
   else if(e.target.dataset&&e.target.dataset.gname&&qbCanSort()){
     var g=S.groups.get(e.target.dataset.gname);if(g){g.name=e.target.value;debouncedGroupSave(g)}
@@ -2185,7 +2651,9 @@ document.addEventListener('input',function(e){
 });
 var gTimers={};
 function debouncedGroupSave(g){clearTimeout(gTimers[g.id]);gTimers[g.id]=setTimeout(function(){saveGroup(g)},600)}
-document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('#modal').firstChild)closeModal()});
+document.addEventListener('change',qbDocHandleChange);
+document.addEventListener('keydown',qbDocHandleKey);
+document.addEventListener('keydown',function(e){if(e.key==='Escape' &&$('#modal').firstChild)closeModal()});
 document.addEventListener('visibilitychange',function(){if(document.hidden)flushEditor()});
 window.addEventListener('hashchange',route);
 window.addEventListener('beforeunload',flushEditor);
@@ -2215,7 +2683,8 @@ function onCases(list,err){
   if(first)route();
   else if(rn==='list'){if($('#results'))renderResults();else renderList()}
   else if(rn==='topics'){if($('#topicList'))renderTopicList();else renderTopics()}
-  else if(S.detailId){renderSame();renderGroupsBox()}
+  else if(S.detailId){renderSame();renderGroupsBox();renderDocsBox()}
+  else if(rn==='docs'&&$('#docList'))renderDocList();
   updateFoot();
 }
 function onGroups(list){
@@ -2307,7 +2776,7 @@ qbClock.style.cssText='position:fixed;top:0;right:20px;z-index:9999;padding:4px 
 qbClock.hidden=true;
 document.body.appendChild(qbClock);
 
-function qbUpdateSessionClock(){
+function qbUpdateSessionClock(){if(qbDocPrivateToken&&!qbDocEditToken()&&!qbDocBusy)qbDocsAuthChanged();
   var token=qbEditorToken||qbLoginToken;
   qbClock.hidden=!token;
   if(!token)return;
@@ -2322,7 +2791,7 @@ function qbUpdateSessionClock(){
 setInterval(qbUpdateSessionClock,1000);
 qbUpdateSessionClock();
 document.addEventListener('visibilitychange',qbSessionNotice);
-window.addEventListener('beforeunload',function(e){if(failedSaves.size||pending.size||S.saving||dirtyEditor){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',function(e){if(qbDocBusy||failedSaves.size||pending.size||S.saving||dirtyEditor){e.preventDefault();e.returnValue='';}});
 
 window.__qb={extractKeywords:extractKeywords,extractMeta:extractMeta,sanitize:sanitize,buildDocx:buildDocx,docxToHtml:docxToHtml,exportName:exportName,htmlToText:htmlToText,S:S};
 if(!location.hash)route();
