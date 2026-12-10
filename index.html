@@ -1537,8 +1537,7 @@ function sessDatalist(id){var m=Object.create(null);S.docs.forEach(function(d){v
 function renderDocs(){
   var app=$('#app');
   if(!S.ready){app.innerHTML='<div class="empty">載入中…</div>';return}
-  app.innerHTML='<div class="dhead"><h1>簽文庫</h1></div>'+
-    '<p class="hint" style="margin:-6px 0 14px">簽文清單可直接檢視；開啟及下載 PDF 須登入 Google。PDF 另存簽核文件專用資料夾。分「項目 → 會期」兩層收納，項目可拖曳排序、改名；一份簽文可連結多個題目，一個題目也可連結多份簽文。</p>'+
+  app.innerHTML=
     '<section class="card qb-doc-edit-only" id="qbDocAdd"><h2>新增簽文</h2><div class="drow"><input type="text" id="dn_cat" list="dl_cat" placeholder="項目名稱（例：02【市長擬答表】）" style="flex:1.3">'+catDatalist('dl_cat')+'<input type="text" id="dn_sess" list="dl_sess2" placeholder="會期（例：4-7，可留空）" style="flex:.7;min-width:130px">'+sessDatalist('dl_sess2')+'<input type="text" id="dn_name" placeholder="簽文名稱（含奉核日期）" style="flex:1.6"><input type="text" id="dn_url" placeholder="Google Drive PDF 連結" style="flex:2"><button type="button" class="btn primary" data-act="dnew">新增</button></div></section>'+
     '<div class="controls" style="grid-template-columns:minmax(0,1fr)"><div class="search"><input id="dsq" type="text" placeholder="搜尋項目、會期、簽文名稱…" value="'+esc(S.dq)+'" autocomplete="off"></div></div>'+
     '<div class="scope" id="dscope"></div><div id="docList"></div>';
