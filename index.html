@@ -259,6 +259,8 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
 .gcard{border:1px solid var(--line);border-radius:8px;padding:12px;margin-bottom:12px;background:var(--bg)}
 .gcard .gh{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .gcard .gh input{flex:1;min-width:160px;font-weight:500}
+.gcard.is-collapsed .gh{margin-bottom:0}
+.gcard .gh .gfold{flex:0 0 auto;min-width:30px;padding:5px 8px;color:var(--accent);font-size:14px;line-height:1.3;white-space:nowrap}
 .mem{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px dashed var(--line)}
 .mem .t{flex:1;min-width:180px}
 .mem.cur .t{font-weight:700}
@@ -577,7 +579,7 @@ var Store={mode:'cloud',mem:{},watchers:{},cloudIds:new Set(),
 /* ───────── 狀態 ───────── */
 var S={cases:new Map(),groups:new Map(),settings:{},ready:false,loadErr:false,
   q:'',type:'',session:'',councilor:'',scope:'active',sort:'updated',
-  detailId:null,verId:null,gPicker:null,gq:'',idx:new Map(),
+  detailId:null,verId:null,gPicker:null,gq:'',openGroups:new Set(),idx:new Map(),
   saving:0,exportHeader:false,openTopics:new Set()};
 Object.assign(S,{docs:new Map(),docSettings:{},docRevision:0,dq:'',dpq:'',dPicker:null,dsel:{c:'',s:''},openCats:new Set(),openSubs:new Set(),openDocs:new Set(),catEdit:null,subEdit:null});
 var editor=null;
@@ -685,7 +687,7 @@ function routeName(){var h=location.hash.slice(1);return h==='docs'?'docs':h.ind
 function route(){
   flushEditor();updateFoot();
   var h=location.hash.slice(1);
-  S.gPicker=null;S.gq='';
+  S.gPicker=null;S.gq='';S.openGroups.clear();
   if(h.indexOf('case-')===0){S.detailId=h.slice(5);S.verId=null;renderDetail();setNav('list');}
   else if(h==='docs'){S.detailId=null;S.dPicker=null;S.dpq='';S.catEdit=null;S.subEdit=null;renderDocs();setNav('docs');qbDocsLoad(true);}
   else if(h==='topics'||h==='groups'){S.detailId=null;renderTopics();setNav('topics');}
@@ -1273,9 +1275,12 @@ var mem=(g.caseIds||[]).map(function(id){
   
 
 
-  var h='<div class="gcard" data-g="'+g.id+'"><div class="gh"><input type="text" value="'+esc(g.name)+'" data-gname="'+g.id+'" aria-label="群組名稱"><span class="hint">'+mem.length+' 案</span>'+
-    '<button type="button" class="btn small" data-act="gpick" data-g="'+g.id+'">＋ 加入案件</button><button type="button" class="btn small danger" data-act="gdel" data-g="'+g.id+'">解散群組</button></div>'+
-    mem.map(function(c){return memberRow(c,curId,g.id)}).join('');
+  var open=S.openGroups.has(g.id)||S.gPicker===g.id;
+  var h='<div class="gcard'+(open?'':' is-collapsed')+'" data-g="'+esc(g.id)+'"><div class="gh">'+
+    '<button type="button" class="btn small gfold" data-act="gfold" data-g="'+esc(g.id)+'" aria-expanded="'+(open?'true':'false')+'" aria-label="'+(open?'收合':'展開')+'串連案件" title="'+(open?'收合':'展開')+'串連案件">'+(open?'▾':'▸')+'</button>'+
+    '<input type="text" value="'+esc(g.name)+'" data-gname="'+esc(g.id)+'" aria-label="群組名稱"><span class="hint">'+mem.length+' 案</span>'+
+    (open?'<button type="button" class="btn small" data-act="gpick" data-g="'+esc(g.id)+'">＋ 加入案件</button><button type="button" class="btn small danger" data-act="gdel" data-g="'+esc(g.id)+'">解散群組</button>':'')+'</div>'+
+    (open?mem.map(function(c){return memberRow(c,curId,g.id)}).join(''):'');
   if(S.gPicker===g.id){
     var toks=tokens(S.gq),res=[];
     S.cases.forEach(function(c){if((g.caseIds||[]).indexOf(c.id)>=0)return;if(toks.length&&matchScore(c,toks)<0)return;res.push(c)});
@@ -2682,7 +2687,17 @@ document.addEventListener('click',function(e){
     case 'upload':$('#upFile').click();break;
     case 'fdown':downloadOriginal(d.v);break;
     case 'fdel':deleteFile(t,d.v);break;
-    case 'gpick':S.gPicker=d.g||null;S.gq='';refreshGroups();break;
+    case 'gfold':{
+      if(S.openGroups.has(d.g)||S.gPicker===d.g){
+        S.openGroups.delete(d.g);
+        if(S.gPicker===d.g){S.gPicker=null;S.gq=''}
+      }else S.openGroups.add(d.g);
+      refreshGroups();
+      var fold=$$('#groupsBox [data-act="gfold"]').find(function(b){return b.dataset.g===d.g});
+      if(fold)fold.focus({preventScroll:true});
+      break;
+    }
+    case 'gpick':S.gPicker=d.g||null;S.gq='';if(d.g)S.openGroups.add(d.g);refreshGroups();break;
     case 'gadd':addToGroup(d.g,d.c);refreshGroups();break;
     case 'gremove':{var g=S.groups.get(d.g);if(g){g.caseIds=g.caseIds.filter(function(x){return x!==d.c});if(!g.caseIds.length){S.groups.delete(g.id);saveGroups()}else saveGroup(g);refreshGroups();if(S.detailId)renderSame()}break}
     case 'gdel':armed(t,'確定解散？',function(){S.groups.delete(d.g);saveGroups();if(S.gPicker===d.g)S.gPicker=null;refreshGroups()});break;
@@ -2690,8 +2705,8 @@ document.addEventListener('click',function(e){
       var c=curCase(),sel=$('#gsel').value;
       if(sel==='__new'){
         var nm=$('#gnew').value.trim();if(!nm){toast('請輸入新群組名稱');$('#gnew').focus();break}
-        var ng={id:uid('g'),name:nm,caseIds:[c.id],updatedAt:today()};S.groups.set(ng.id,ng);saveGroup(ng);
-      }else addToGroup(sel,c.id);
+        var ng={id:uid('g'),name:nm,caseIds:[c.id],updatedAt:today()};S.groups.set(ng.id,ng);saveGroup(ng);S.openGroups.add(ng.id);
+      }else {addToGroup(sel,c.id);S.openGroups.add(sel)}
       renderGroupsBox();renderSame();toast('已加入串連群組');break;
     }
     case 'tscope':S.scope=d.v;renderTopicList();break;
