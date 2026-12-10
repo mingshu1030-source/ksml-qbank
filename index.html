@@ -73,6 +73,48 @@ body:not(.qb-doc-edit) .qb-doc-edit-only,body:not(.qb-doc-edit) .dgrip,body:not(
 .dsec .dsubh .btn{white-space:nowrap}
 .dline{flex-wrap:wrap}
 .dline .dlname{white-space:normal;text-align:left;overflow-wrap:anywhere}
+  <style>
+#qbDocPreview .qb-doc-preview {
+  width: 96vw !important;
+  max-width: 1400px !important;
+  height: 94vh !important;
+  max-height: 94vh !important;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+#qbDocPreview iframe {
+  width: 100% !important;
+  height: auto !important;
+  flex: 1;
+  min-height: 0;
+}
+#qbDocPreview h2 {
+  padding-right: 45px;
+}
+#qbDocPreview button[data-act="mclose"] {
+  position: absolute;
+  top: 12px;
+  right: 16px;
+  width: 36px;
+  height: 36px;
+  font-size: 0 !important;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  padding: 0;
+}
+#qbDocPreview button[data-act="mclose"]::before {
+  content: "×";
+  font-size: 28px;
+  color: #666;
+}
+#qbDocPreview button[data-act="mclose"]:hover {
+  background: #eeeeee;
+  border-radius: 50%;
+}
+</style>
 </style></head><body>
 <title>議會題庫</title>
 <meta name="claude:viewport-fit-sides" content="cover">
