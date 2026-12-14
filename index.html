@@ -230,6 +230,15 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
 .vtab small{opacity:.8;margin-left:6px;font-variant-numeric:tabular-nums}
 .vmeta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:13px;color:var(--muted)}
 .vmeta input[type=text]{width:180px}
+.qb-date-field{position:relative;display:inline-flex;align-items:center;width:100%;min-width:0;vertical-align:middle}
+.qb-date-field input.qb-date-text{width:100%;padding-right:42px;font-variant-numeric:tabular-nums}
+.qb-date-field input.qb-date-picker{position:absolute;right:4px;top:0;bottom:0;width:34px;height:100%;border:0;background:transparent;padding:0;min-width:0;cursor:pointer;color:transparent}
+.qb-date-field .qb-date-picker::-webkit-datetime-edit{display:none}
+.qb-date-field .qb-date-picker::-webkit-calendar-picker-indicator{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;background-size:16px;background-repeat:no-repeat;background-position:center;cursor:pointer}
+.qb-date-field .qb-date-picker:disabled{cursor:default;opacity:.5}
+.qb-version-date{display:inline-flex;align-items:center;gap:4px}
+.qb-version-date .qb-date-field{width:150px}
+.qb-version-date .qb-date-text{width:100%!important}
 .tb{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:8px;border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;background:var(--bg);position:sticky;top:0;z-index:3}
 .tb .sep{width:1px;align-self:stretch;background:var(--line);margin:0 2px}
 .tb button{border:1px solid var(--line);background:var(--surface);border-radius:5px;padding:3px 10px;cursor:pointer;min-width:34px;font-size:14px}
@@ -415,6 +424,51 @@ function uid(p){return (p||'x')+Date.now().toString(36)+Math.random().toString(3
 function today(){var d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function roc(iso){if(!iso)return '';var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso);if(!m)return esc(iso);return (m[1]-1911)+'/'+m[2]+'/'+m[3]}
 function rocLong(iso){var m=/^(\d{4})-(\d{2})-(\d{2})/.exec(iso||'');return m?'民國 '+(m[1]-1911)+' 年 '+(+m[2])+' 月 '+(+m[3])+' 日':''}
+/* 日期可直接用數字鍵盤輸入，或以原生日曆選擇；只提交有效 ISO 日期。 */
+function qbParseDate(raw){
+  var s=String(raw==null?'':raw).trim().replace(/[０-９]/g,function(ch){return String(ch.charCodeAt(0)-65296)}).replace(/／/g,'/');
+  if(!s)return '';
+  var m=/^(\d{4}|\d{3})[-\/](\d{1,2})[-\/](\d{1,2})$/.exec(s)||/^(\d{4}|\d{3})(\d{2})(\d{2})$/.exec(s);
+  if(!m)return null;
+  var y=Number(m[1])+(m[1].length===3?1911:0),mo=Number(m[2]),d=Number(m[3]);
+  if(y<1||y>9999||mo<1||mo>12||d<1||d>31)return null;
+  var t=new Date(0);t.setUTCFullYear(y,mo-1,d);
+  if(t.getUTCFullYear()!==y||t.getUTCMonth()!==mo-1||t.getUTCDate()!==d)return null;
+  return String(y).padStart(4,'0')+'-'+String(mo).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+function qbDateDisplay(iso){return String(iso||'').replace(/^(\d{4})-(\d{2})-(\d{2})$/,'$1/$2/$3')}
+function qbDateFieldHTML(id,value){
+  var iso=qbParseDate(value),display=iso===null?String(value||''):qbDateDisplay(iso);
+  return '<span class="qb-date-field"><input type="text" class="qb-date-text" id="'+esc(id)+'" value="'+esc(display)+'" inputmode="numeric" autocomplete="off" placeholder="年/月/日" title="可直接輸入 20261214、2026/12/14 或民國 1151214"><input type="date" class="qb-date-picker" id="'+esc(id)+'_cal" value="'+esc(iso||'')+'" aria-label="選擇日期" title="開啟日曆" tabindex="-1"></span>';
+}
+function qbSetDateControl(id,value){
+  var field=$('#'+id),cal=$('#'+id+'_cal');
+  if(field)field.value=qbDateDisplay(value);
+  if(cal)cal.value=qbParseDate(value)||'';
+}
+function qbBindDateControl(id,allowEmpty,getCurrent,onCommit){
+  var field=$('#'+id),cal=$('#'+id+'_cal');
+  if(!field||!cal)return;
+  var dirty=false;
+  function commit(raw){
+    if(!qbCanSort()||field.disabled||cal.disabled){dirty=false;qbSetDateControl(id,getCurrent());return}
+    var iso=qbParseDate(raw);
+    if(iso===null||(!allowEmpty&&!iso)){
+      dirty=false;qbSetDateControl(id,getCurrent());
+      toast('日期格式不正確，已保留原日期');return;
+    }
+    dirty=false;qbSetDateControl(id,iso);
+    if(iso!==String(getCurrent()||''))onCommit(iso);
+  }
+  field.addEventListener('input',function(){dirty=true});
+  field.addEventListener('change',function(){if(dirty)commit(field.value)});
+  field.addEventListener('blur',function(){if(dirty)commit(field.value)});
+  field.addEventListener('keydown',function(e){
+    if(e.key==='Enter'){e.preventDefault();if(dirty)commit(field.value)}
+    if(e.key==='Escape'){e.preventDefault();dirty=false;qbSetDateControl(id,getCurrent())}
+  });
+  cal.addEventListener('change',function(){commit(cal.value)});
+}
 function clone(o){return JSON.parse(JSON.stringify(o))}
 function debounce(fn,ms){var t;return function(){var a=arguments,c=this;clearTimeout(t);t=setTimeout(function(){fn.apply(c,a)},ms)}}
 function typeCls(t){
@@ -787,10 +841,10 @@ function renderDetail(){
     fld('f_topic','議題主題（名稱相同的題目會在「主題檢視」排在一起）','<input type="text" id="f_topic" list="dl_topics" value="'+esc(c.topic)+'" placeholder="例：借閱 APP 整合"><datalist id="dl_topics">'+Object.keys(topics).map(function(n){return '<option value="'+esc(n)+'">'}).join('')+'</datalist>','w2')+
     fld('f_councilor','議員（姓名；多位用「、」分隔）','<input type="text" id="f_councilor" list="dl_names" value="'+esc(c.councilor)+'" placeholder="例：陳美雅、林智鴻"><datalist id="dl_names">'+Object.keys(names).map(function(n){return '<option value="'+esc(n)+'">'}).join('')+'</datalist>')+
     fld('f_type','類型','<select id="f_type">'+TYPES.map(function(t){return '<option'+(c.type===t?' selected':'')+'>'+t+'</option>'}).join('')+'</select>')+
-    fld('f_noticeDate','通知日期','<input type="date" id="f_noticeDate" value="'+esc(c.noticeDate)+'"><span class="hint" id="h_noticeDate">'+rocLong(c.noticeDate)+'</span>')+
-    fld('f_qDate','質詢日期','<input type="date" id="f_qDate" value="'+esc(c.qDate)+'"><span class="hint" id="h_qDate">'+rocLong(c.qDate)+'</span>')+
+    fld('f_noticeDate','通知日期',qbDateFieldHTML('f_noticeDate',c.noticeDate)+'<span class="hint" id="h_noticeDate">'+rocLong(c.noticeDate)+'</span>')+
+    fld('f_qDate','質詢日期',qbDateFieldHTML('f_qDate',c.qDate)+'<span class="hint" id="h_qDate">'+rocLong(c.qDate)+'</span>')+
     fld('f_session','會期（橫跨或沿用到多個會期，用「、」分隔）','<input type="text" id="f_session" list="dl_sess" value="'+esc(c.session)+'"><datalist id="dl_sess">'+sess.map(function(n){return '<option value="'+esc(n)+'">'}).join('')+'</datalist><select id="f_sessadd" aria-label="沿用到其他會期"><option value="">＋ 沿用到其他會期…</option>'+sess.map(function(n){return '<option>'+esc(n)+'</option>'}).join('')+'</select>','w2')+
-    fld('f_updatedAt','更新日期（編輯時自動更新）','<input type="date" id="f_updatedAt" value="'+esc(c.updatedAt)+'"><span class="hint" id="h_updatedAt">'+rocLong(c.updatedAt)+'</span>')+
+    fld('f_updatedAt','更新日期（編輯時自動更新）',qbDateFieldHTML('f_updatedAt',c.updatedAt)+'<span class="hint" id="h_updatedAt">'+rocLong(c.updatedAt)+'</span>')+
     fld('f_subject','質詢／索資事項','<textarea id="f_subject" rows="2" placeholder="貼上質詢事項全文或題目">'+esc(c.subject)+'</textarea>','w4')+
     fld('f_keywords','關鍵字（用「、」分隔）','<input type="text" id="f_keywords" value="'+esc((c.keywords||[]).join('、'))+'" placeholder="例：APP、跨縣市借閱、電子書"><button type="button" class="linkbtn" id="kwAuto" style="font-size:13px">從題目與內文自動提取（會加在現有關鍵字後面）</button>','w2')+
     fld('f_notes','補充備註','<textarea id="f_notes" rows="2">'+esc(c.notes)+'</textarea>','w2')+
@@ -869,18 +923,18 @@ function renderVersions(){
   var c=curCase(),v=curVer(c);
   $('#vtabs').innerHTML=c.versions.map(function(x,i){return '<button type="button" class="vtab" role="tab" data-act="vsel" data-v="'+x.id+'" aria-selected="'+(x.id===v.id)+'">'+esc(x.label||('第'+(i+1)+'版'))+'<small>'+roc(x.at)+'</small></button>'}).join('')+
     '<button type="button" class="btn small" data-act="vnew" title="複製目前內容成為新版本">＋ 新增版本</button>';
-  $('#vmeta').innerHTML='<label>版本名稱 <input type="text" id="vlabel" value="'+esc(v.label)+'" maxlength="30"></label><label>版本日期 <input type="date" id="vdate" value="'+esc(v.at)+'"></label>'+
+  $('#vmeta').innerHTML='<label>版本名稱 <input type="text" id="vlabel" value="'+esc(v.label)+'" maxlength="30"></label><span class="qb-version-date"><label for="vdate">版本日期</label>'+qbDateFieldHTML('vdate',v.at)+'</span>'+
     (c.versions.length>1?'<button type="button" class="btn small danger" data-act="vdel">刪除此版本</button>':'')+
     '<span class="hint">每個版本各自保存內容；切換標籤即可對照不同更新版本。</span>';
  if(!document.body.classList.contains('qb-editor')){
   $('#vlabel').disabled=true;
-  $('#vdate').disabled=true;
+  $('#vdate').disabled=true;$('#vdate_cal').disabled=true;
   return;
 }
   qbBindDetailSort($('#vtabs'),'.vtab','versions',true);
   $('#vlabel').addEventListener('input',function(e){v.label=e.target.value;scheduleVersionMeta()});
-  $('#vdate').addEventListener('change',function(e){
-    if(!e.target.value)return;v.at=e.target.value;scheduleVersionMeta();
+  qbBindDateControl('vdate',false,function(){return v.at},function(iso){
+    v.at=iso;saveCase(c);
     var t=$('.vtab[data-v="'+v.id+'"] small');if(t)t.textContent=roc(v.at);
   });
 }
@@ -998,15 +1052,17 @@ function bindDetail(){
   var saveMeta=debounce(function(){saveCase(c,false);},500);
   Object.keys(map).forEach(function(id){
     var el=$('#'+id);
-    var h=function(){
-      c[map[id]]=el.value;
-      if(id!=='f_updatedAt'){c.updatedAt=today();var u=$('#f_updatedAt');if(u){u.value=c.updatedAt;var hu=$('#h_updatedAt');if(hu)hu.textContent=rocLong(c.updatedAt)}}
-      var hh=$('#h_'+id.slice(2));if(hh)hh.textContent=rocLong(el.value);
+    var isDate=el.classList.contains('qb-date-text');
+    var apply=function(value){
+      c[map[id]]=value;
+      if(id!=='f_updatedAt'){c.updatedAt=today();qbSetDateControl('f_updatedAt',c.updatedAt);var hu=$('#h_updatedAt');if(hu)hu.textContent=rocLong(c.updatedAt)}
+      var hh=$('#h_'+id.slice(2));if(hh)hh.textContent=rocLong(value);
       if(id==='f_councilor'||id==='f_subject'){fillTitle();updateFname()}
       if(id==='f_councilor'){renderSame()}
-      saveMeta();
+      if(isDate)saveCase(c,false);else saveMeta();
     };
-    el.addEventListener('input',h);el.addEventListener('change',h);
+    if(isDate)qbBindDateControl(id,id!=='f_updatedAt',function(){return c[map[id]]},apply);
+    else {var h=function(){apply(el.value)};el.addEventListener('input',h);el.addEventListener('change',h)}
   });
   $('#kwAuto').addEventListener('click',function(){
     flushEditor();var v=curVer(c),got=extractKeywords(c.subject,htmlToText(v.html)),have=c.keywords||[];
