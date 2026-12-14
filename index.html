@@ -492,6 +492,14 @@ function namesOf(c){
 }
 function who(c){return namesOf(c).join('、')}
 function sessionsOf(c){var seen={},out=[];((c&&c.session)||'').split(/[、,，;；\n]+/).forEach(function(x){x=x.trim();if(x&&!seen[x]){seen[x]=1;out.push(x)}});return out}
+// 議題主題仍使用原本的字串欄位，以「、」分隔多個主題。
+function topicsOf(c){
+  var seen=new Set(),out=[];
+  String((c&&c.topic)||'').split(/[、\n]+/).forEach(function(raw){
+    var name=raw.trim();if(name&&name!==NOTOPIC&&!seen.has(name)){seen.add(name);out.push(name)}
+  });
+  return out;
+}
 function councilorLabel(c){var n=who(c);return n?n+'議員':''}
 var toastT;
 function toast(msg){var el=$('#toast');el.textContent=msg;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(function(){el.hidden=true},2600)}
@@ -833,12 +841,12 @@ function renderDetail(){
   if(!c.versions||!c.versions.length)c.versions=[{id:uid('v'),label:'初版',html:'<p><br></p>',at:today()}];
   var v=curVer(c);S.verId=v.id;
   var sess=allSessions();if(sess.indexOf(DEFAULT_SESSION)<0)sess.push(DEFAULT_SESSION);
-  var names={},topics={};S.cases.forEach(function(x){namesOf(x).forEach(function(n){names[n]=1});if((x.topic||'').trim())topics[x.topic.trim()]=1});
+  var names={};S.cases.forEach(function(x){namesOf(x).forEach(function(n){names[n]=1})});
   app.innerHTML=
    '<div class="dhead"><a class="btn small" href="#list">← 回清單</a><h1 id="dtitle"></h1><span class="status" id="savestat"></span><button type="button" class="btn small danger" data-act="delcase">刪除題目</button>'+
    '</div>'+
    '<section class="card"><h2>基本資料</h2><div class="form">'+
-    fld('f_topic','議題主題（名稱相同的題目會在「主題檢視」排在一起）','<input type="text" id="f_topic" list="dl_topics" value="'+esc(c.topic)+'" placeholder="例：借閱 APP 整合"><datalist id="dl_topics">'+Object.keys(topics).map(function(n){return '<option value="'+esc(n)+'">'}).join('')+'</datalist>','w2')+
+    fld('f_topic','議題主題（可多選）',qbTopicFieldHTML(c),'w2')+
     fld('f_councilor','議員（姓名；多位用「、」分隔）','<input type="text" id="f_councilor" list="dl_names" value="'+esc(c.councilor)+'" placeholder="例：陳美雅、林智鴻"><datalist id="dl_names">'+Object.keys(names).map(function(n){return '<option value="'+esc(n)+'">'}).join('')+'</datalist>')+
     fld('f_type','類型','<select id="f_type">'+TYPES.map(function(t){return '<option'+(c.type===t?' selected':'')+'>'+t+'</option>'}).join('')+'</select>')+
     fld('f_noticeDate','通知日期',qbDateFieldHTML('f_noticeDate',c.noticeDate)+'<span class="hint" id="h_noticeDate">'+rocLong(c.noticeDate)+'</span>')+
@@ -869,6 +877,56 @@ function renderDetail(){
   if(S.flash){var fl=S.flash;S.flash=null;fl.forEach(function(id){var el=$('#'+id);if(el)el.classList.add('flash')});setTimeout(function(){fl.forEach(function(id){var el=$('#'+id);if(el)el.classList.remove('flash')})},6000)}
   renderVersions();loadEditor();renderFiles();renderDocsBox();qbDocsLoad(false);renderGroupsBox();renderSame();updateFname();
   bindDetail();
+}
+/* ───────── 多主題選擇 ───────── */
+function qbTopicTagsHTML(c){
+  var selected=topicsOf(c);
+  return selected.length?selected.map(function(name){
+    return '<span class="qb-topic-tag">'+esc(name)+'<button type="button" class="qb-topic-edit" data-topic-remove="'+esc(name)+'" aria-label="移除主題：'+esc(name)+'" title="移除主題">×</button></span>';
+  }).join(''):'<span class="hint">尚未選擇主題</span>';
+}
+function qbTopicOptionsHTML(c){
+  var selected=new Set(topicsOf(c));
+  return '<option value="">＋ 選擇既有主題…</option>'+orderedTopics(topicMap(allCasesArr())).filter(function(name){return name!==NOTOPIC&&!selected.has(name)}).map(function(name){
+    return '<option value="'+esc(name)+'">'+esc(name)+'</option>';
+  }).join('');
+}
+function qbTopicFieldHTML(c){
+  return '<div class="qb-topic-tags" id="qbTopicTags">'+qbTopicTagsHTML(c)+'</div>'+
+    '<div class="qb-topic-edit qb-topic-controls"><select id="f_topic" aria-label="加入既有議題主題">'+qbTopicOptionsHTML(c)+'</select>'+
+    '<div class="qb-topic-new"><input type="text" id="qbTopicNew" placeholder="輸入新主題" aria-label="新增議題主題名稱"><button type="button" class="btn small" id="qbTopicAdd">加入</button></div></div>';
+}
+function qbSetTopics(c,names){
+  if(!qbCanSort()||curCase()!==c)return false;
+  var next=topicsOf({topic:names.join('、')}).join('、');
+  if(next===topicsOf(c).join('、'))return false;
+  c.topic=next;
+  $('#qbTopicTags').innerHTML=qbTopicTagsHTML(c);
+  $('#f_topic').innerHTML=qbTopicOptionsHTML(c);
+  c.updatedAt=today();
+  qbSetDateControl('f_updatedAt',c.updatedAt);
+  var hint=$('#h_updatedAt');if(hint)hint.textContent=rocLong(c.updatedAt);
+  updateFname();saveCase(c,false);
+  return true;
+}
+function qbBindTopics(c){
+  $('#f_topic').addEventListener('change',function(e){
+    var name=e.target.value;e.target.value='';
+    if(name)qbSetTopics(c,topicsOf(c).concat([name]));
+  });
+  $('#qbTopicTags').addEventListener('click',function(e){
+    var button=e.target.closest('button[data-topic-remove]');if(!button)return;
+    qbSetTopics(c,topicsOf(c).filter(function(name){return name!==button.dataset.topicRemove}));
+  });
+  var inp=$('#qbTopicNew');
+  function add(){
+    if(!qbCanSort()||curCase()!==c)return;
+    var names=topicsOf({topic:inp.value});if(!names.length){inp.focus();return}
+    if(!qbSetTopics(c,topicsOf(c).concat(names)))toast('這些主題已經加入');
+    inp.value='';inp.focus();
+  }
+  $('#qbTopicAdd').addEventListener('click',add);
+  inp.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();add()}});
 }
 function fld(id,label,inner,cls){return '<div class="f '+(cls||'')+'"><label for="'+id+'">'+label+'</label>'+inner+'</div>'}
 function toolbarHTML(){
@@ -1048,7 +1106,8 @@ function bindDetail(){
     dirtyEditor=true;scheduleEditorSave();
   });
   /* meta fields */
-  var map={f_topic:'topic',f_councilor:'councilor',f_type:'type',f_noticeDate:'noticeDate',f_qDate:'qDate',f_session:'session',f_subject:'subject',f_notes:'notes',f_updatedAt:'updatedAt'};
+  qbBindTopics(c);
+  var map={f_councilor:'councilor',f_type:'type',f_noticeDate:'noticeDate',f_qDate:'qDate',f_session:'session',f_subject:'subject',f_notes:'notes',f_updatedAt:'updatedAt'};
   var saveMeta=debounce(function(){saveCase(c,false);},500);
   Object.keys(map).forEach(function(id){
     var el=$('#'+id);
@@ -1856,9 +1915,16 @@ function refreshDocs(){
 }
 
 /* ───────── 主題檢視 ───────── */
-function topicKey(c){return (c.topic||'').trim()||NOTOPIC}
 function topicLabel(k){return k===NOTOPIC?'未分類主題':k}
-function topicMap(list){var m={};list.forEach(function(c){var k=topicKey(c);(m[k]=m[k]||[]).push(c)});return m}
+function topicLabelsOf(c){return topicsOf(c).join('、')||topicLabel(NOTOPIC)}
+function topicMap(list){
+  var m=Object.create(null);
+  list.forEach(function(c){
+    var names=topicsOf(c);if(!names.length)names=[NOTOPIC];
+    names.forEach(function(k){(m[k]=m[k]||[]).push(c)});
+  });
+  return m;
+}
 function allCasesArr(){var a=[];S.cases.forEach(function(c){a.push(c)});return a}
 function orderedTopics(m){
   var order=(S.settings&&Array.isArray(S.settings.topicOrder))?S.settings.topicOrder:[],res=[];
@@ -1911,7 +1977,7 @@ var cs=map[k].slice().sort(function(a,b){
       if(gseen[g.id])return;gseen[g.id]=1;
       var others=(g.caseIds||[]).map(function(id){return S.cases.get(id)}).filter(function(x){return x&&!inTopic[x.id]});
       blocks+='<div class="tgroup"><div class="tgh">串連群組：<strong>'+esc(g.name)+'</strong> <span class="hint">共 '+(g.caseIds||[]).length+' 案</span></div>'+
-        (others.length?others.map(function(x){return '<div class="trow"><span class="pill '+typeCls(x.type)+'">'+esc(x.type||'')+'</span><span class="t"><a href="#case-'+esc(x.id)+'">'+esc(x.subject||'（未填事項）')+'</a> <span class="hint">'+esc(who(x))+(who(x)?'・':'')+'主題：'+esc(topicLabel(topicKey(x)))+(x.qDate?'・'+roc(x.qDate):'')+'</span></span></div>'}).join(''):'<div class="hint">其他串連成員也在這個主題內。</div>')+'</div>';
+        (others.length?others.map(function(x){return '<div class="trow"><span class="pill '+typeCls(x.type)+'">'+esc(x.type||'')+'</span><span class="t"><a href="#case-'+esc(x.id)+'">'+esc(x.subject||'（未填事項）')+'</a> <span class="hint">'+esc(who(x))+(who(x)?'・':'')+'主題：'+esc(topicLabelsOf(x))+(x.qDate?'・'+roc(x.qDate):'')+'</span></span></div>'}).join(''):'<div class="hint">其他串連成員也在這個主題內。</div>')+'</div>';
     })});
     var mi=movable.indexOf(k),open=toks.length>0||S.openTopics.has(k);
     var nm=[],seen={};cs.forEach(function(c){namesOf(c).forEach(function(n){if(!seen[n]){seen[n]=1;nm.push(n)}})});
@@ -2931,6 +2997,17 @@ boot();
 </script>
 
 <style>
+/* 題目可歸入多個主題 */
+.qb-topic-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:40px;padding:6px 8px;background:var(--surface);border:1px solid var(--line);border-radius:6px}
+.qb-topic-tag{max-width:100%;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;background:var(--accent-soft);color:var(--accent);font-size:14px;border-radius:999px;overflow-wrap:anywhere}
+.qb-topic-tag button{flex-shrink:0;color:inherit;padding:0 2px;border:0;background:transparent;font-size:18px;line-height:1;cursor:pointer}
+.qb-topic-tag button:hover{color:#b33}
+.qb-topic-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.qb-topic-controls>select{flex:1 1 205px;min-width:0;width:auto}
+.qb-topic-new{flex:1 1 190px;display:flex;align-items:center;gap:6px;min-width:0}
+.qb-topic-new input{flex:1;min-width:0;width:0}
+.qb-topic-new button{white-space:nowrap}
+body:not(.qb-editor) .qb-topic-edit{display:none!important}
 /* 簽文專用全螢幕預覽，不影響其他 modal */
 #qbDocPreview.overlay{padding:5px!important;box-sizing:border-box;align-items:stretch;justify-content:stretch;z-index:10000}
 #qbDocPreview>.qb-doc-preview{width:100%!important;max-width:none!important;height:100%!important;max-height:none!important;min-height:0!important;min-width:0!important;box-sizing:border-box;display:flex!important;flex-direction:column!important;position:relative;overflow:hidden!important;padding:8px 12px 8px!important;margin:0!important;flex:1 1 auto;gap:6px}
