@@ -351,6 +351,7 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
       <a href="#docs" data-r="docs">簽文庫</a>
     </nav>
     <span class="grow"></span>
+    <button class="btn" id="splitBtn" type="button" title="將整份 Word 拆成每題一個 Word 檔，打包下載 ZIP">拆分整份 Word</button><input type="file" id="splitFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
     <button class="btn" id="batchBtn" type="button" title="一次選多個 Word 檔，自動辨識議員、事項、日期並建立題目">從 Word 批次建檔</button><input type="file" id="batchFile" accept=".docx" multiple hidden>
     <button class="btn" id="qbEditLogin" type="button">編輯／登入</button><button class="btn" id="qbOwnerEditorsBtn" type="button" hidden>權限名單管理</button><button class="btn" id="qbEditLogout" type="button" hidden>登出</button><button class="btn primary" id="newCase" type="button">＋ 新增題目</button>
   </header>
@@ -2052,6 +2053,178 @@ document.addEventListener('drop',function(e){
 });
 document.addEventListener('dragend',function(){dragKey=null;clearDrop();$$('.tcard.dragging').forEach(function(c){c.classList.remove('dragging')})});
 
+/* ───────── 拆分整份 Word：本機辨識、預覽及打包；不寫入題庫 ───────── */
+var qbSplitState=null;
+function qbSplitText(el){
+  var out=[];
+  Array.prototype.forEach.call(el.getElementsByTagNameNS(WNS,'p'),function(p){
+    var t='';Array.prototype.forEach.call(p.getElementsByTagNameNS(WNS,'t'),function(x){t+=x.textContent});out.push(t);
+  });return out.join('\n').trim();
+}
+function qbSplitNorm(s){return String(s||'').normalize('NFKC').trim()}
+function qbSplitChildren(el,name){
+  return Array.prototype.filter.call(el.children,function(n){return n.namespaceURI===WNS&&(!name||n.localName===name)});
+}
+function qbSplitFields(tbl){
+  var f=Object.create(null),hits=0;
+  var keys={'質詢事項':'title','質詢/索資事項':'title','質詢、索資事項':'title','索資事項':'title','質詢議員':'who','議員姓名':'who','議員':'who','編號':'no','題號':'no','質詢日期':'date'};
+  qbSplitChildren(tbl,'tr').forEach(function(tr){
+    var cells=qbSplitChildren(tr,'tc');
+    for(var i=0;i<cells.length-1;i++){
+      var label=qbSplitNorm(qbSplitText(cells[i])).replace(/\s+/g,'').replace(/:$/,'');
+      var key=keys[label];
+      if(!Object.prototype.hasOwnProperty.call(keys,label))continue;
+      if(key==='title')hits++;
+      if(f[key]===undefined)f[key]=qbSplitText(cells[i+1]);
+    }
+  });
+  f.hits=hits;return f;
+}
+function qbSplitNames(txt){
+  var out=[];qbSplitNorm(txt).split(/議員|[、,，;；\/／\s]+/).forEach(function(x){x=x.trim();if(x&&out.indexOf(x)<0)out.push(x)});return out;
+}
+function qbSplitNameWarn(it){
+  var ns=qbSplitNames(it.who);return !ns.length||ns.some(function(x){return /^[○〇Ｏ◯O0]+$/i.test(x)});
+}
+function qbSplitParseXML(xml){
+  var doc=new DOMParser().parseFromString(xml,'application/xml');
+  if(doc.getElementsByTagName('parsererror').length)throw new Error('Word 內部文件格式有誤');
+  var body=doc.getElementsByTagNameNS(WNS,'body')[0];
+  if(!body)throw new Error('找不到 Word 文件內容');return {doc:doc,body:body};
+}
+function qbSplitAnalyze(xml){
+  var parsed=qbSplitParseXML(xml),body=parsed.body,items=[],skipped=0,outside=0;
+  qbSplitChildren(body).forEach(function(n,pos){
+    if(n.localName!=='tbl'){
+      if(n.localName!=='sectPr'&&qbSplitText(n))outside++;
+      return;
+    }
+    var fl=qbSplitFields(n);
+    if(fl.hits>1)throw new Error('第 '+(pos+1)+' 個文件區塊內含多個質詢事項，請先將各題分成獨立表格');
+    if(!fl.hits){skipped++;return}
+    items.push({pos:pos,no:qbSplitNorm(fl.no),who:fl.who||'',title:fl.title||'',on:true});
+  });
+  if(!items.length)throw new Error('沒有找到「質詢事項」或「索資事項」表格，請確認檔案格式');
+  return {items:items,skipped:skipped,outside:outside,text:qbSplitText(body)};
+}
+function qbSplitValidDate(v){
+  if(!v)return true;
+  if(!/^\d{7,8}$/.test(v))return false;
+  var year=Number(v.slice(0,-4))+(v.length===7?1911:0),month=Number(v.slice(-4,-2)),day=Number(v.slice(-2));
+  if(year<1912||month<1||month>12||day<1||day>31)return false;
+  var d=new Date(year,month-1,day);return d.getFullYear()===year&&d.getMonth()===month-1&&d.getDate()===day;
+}
+function qbSplitDefaultDate(name,text){
+  var d=new Date(),yr=(/(\d{3})\s*年/.exec(qbSplitNorm(text))||[])[1]||String(d.getFullYear()-1911);
+  var stem=qbSplitNorm(name).replace(/\.docx$/i,'').replace(/\d+\s*[-－]\s*\d+/,'');
+  var nums=stem.match(/\d+/g)||[];
+  for(var i=nums.length-1;i>=0;i--){
+    var v=nums[i];if(v.length===4)v=yr+v;
+    if(v.length>=7&&qbSplitValidDate(v))return v;
+  }
+  return String(d.getFullYear()-1911)+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0');
+}
+function qbSplitBaseName(it){
+  var ns=qbSplitNames(it.who),t=qbSplitNorm(it.title).replace(/\s+/g,' ');
+  var base=(ns.length?ns.join('、')+'議員':'議員')+'-'+(t||'未命名');
+  return base.replace(/[\\\/:*?"<>|\u0000-\u001f]/g,'').replace(/[. ]+$/,'').trim()||'未命名';
+}
+function qbSplitUniqueNames(items,date){
+  var seen=new Set(),tail=date?'-'+date:'';
+  items.forEach(function(it){
+    var base=qbSplitBaseName(it),k=1,n;
+    do{
+      var suffix=k===1?'':'('+k+')';
+      n=Array.from(base).slice(0,100-Array.from(tail+suffix).length).join('').trim().replace(/[. ]+$/,'')+suffix+tail+'.docx';k++;
+    }while(seen.has(n.toLowerCase()));
+    seen.add(n.toLowerCase());it.fname=n;
+  });
+}
+function qbSplitBuildXML(xml,item){
+  var parsed=qbSplitParseXML(xml),doc=parsed.doc,body=parsed.body,kids=qbSplitChildren(body),table=kids[item.pos];
+  if(!table||table.localName!=='tbl')throw new Error('題目位置已變更，請重新讀取');
+  // 使用該題所在節的頁面設定；若無分節則使用文件最後的 sectPr。
+  var section=null;
+  for(var i=item.pos+1;i<kids.length&&!section;i++){
+    var n=kids[i];
+    if(n.localName==='sectPr')section=n;
+    else if(n.localName==='p'){
+      var props=qbSplitChildren(n,'pPr')[0];
+      if(props)section=qbSplitChildren(props,'sectPr')[0]||null;
+    }
+  }
+  var sect=section?section.cloneNode(true):null;
+  while(body.firstChild)body.removeChild(body.firstChild);
+  body.appendChild(table);
+  // Word 表格後保留極小的尾段，避免不必要的額外空白頁。
+  var p=doc.createElementNS(WNS,'w:p'),pp=doc.createElementNS(WNS,'w:pPr'),sp=doc.createElementNS(WNS,'w:spacing');
+  sp.setAttributeNS(WNS,'w:before','0');sp.setAttributeNS(WNS,'w:after','0');sp.setAttributeNS(WNS,'w:line','20');sp.setAttributeNS(WNS,'w:lineRule','exact');
+  pp.appendChild(sp);p.appendChild(pp);body.appendChild(p);
+  if(sect)body.appendChild(sect);
+  var result=new XMLSerializer().serializeToString(doc);
+  return /^<\?xml/.test(result)?result:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+result;
+}
+function qbSplitClose(){
+  qbSplitState=null;closeModal();
+}
+async function onSplitFile(e){
+  var f=e.target.files[0];e.target.value='';if(!f)return;
+  if(typeof JSZip==='undefined'){toast('Word 拆分元件尚未載入，請重新整理後再試');return}
+  if(!/\.docx$/i.test(f.name)){toast('請選擇 Word（.docx）檔，舊版 .doc 請先另存新檔');return}
+  var st={name:f.name,busy:false};qbSplitState=st;
+  $('#modal').innerHTML='<div class="overlay" data-act="splitclose"><div class="modal" role="dialog" aria-label="拆分整份 Word"><h2>拆分整份 Word</h2><p>正在辨識題目…</p><button type="button" class="btn" data-act="splitclose">取消</button></div></div>';
+  try{
+    st.buf=await f.arrayBuffer();var z=await JSZip.loadAsync(st.buf),entry=z.file('word/document.xml');
+    if(!entry)throw new Error('不是有效的 .docx 檔案');
+    st.xml=await entry.async('string');var info=qbSplitAnalyze(st.xml);
+    if(qbSplitState!==st)return;
+    st.items=info.items;st.skipped=info.skipped;st.outside=info.outside;st.date=qbSplitDefaultDate(f.name,info.text);
+    qbSplitUniqueNames(st.items,st.date);renderSplitModal();
+  }catch(err){if(qbSplitState===st){qbSplitClose();toast('讀取失敗：'+(err.message||err))}}
+}
+function renderSplitModal(){
+  var st=qbSplitState;if(!st||!st.items)return;
+  $('#modal').innerHTML='<div class="overlay" data-act="splitclose"><div class="modal qb-split-modal" role="dialog" aria-label="拆分整份 Word" aria-modal="true"><h2>拆分整份 Word</h2>'+
+    '<p class="hint" style="margin:0 0 10px">「'+esc(st.name)+'」共找到 <b>'+st.items.length+'</b> 題。每題保留原始表格，輸出為獨立 Word 檔並打包成 ZIP。</p>'+
+    ((st.skipped||st.outside)?'<p class="hint" style="color:var(--danger)">另有 '+st.skipped+' 張非題目表格、'+st.outside+' 個表外文字區塊，不會自動併入個別題目，請核對原檔。</p>':'')+
+    '<div class="qb-split-date"><label for="splitDate">檔名最後的日期</label><input type="text" id="splitDate" value="'+esc(st.date)+'" inputmode="numeric" maxlength="8" autocomplete="off"><span class="hint">例：1150316（民國年月日）；留空不加日期</span></div>'+
+    '<div id="splitList">'+st.items.map(function(it,i){
+      return '<label class="qb-split-row"><input type="checkbox" data-si="'+i+'"'+(it.on?' checked':'')+'><span><span class="hint">第 '+esc(it.no||String(i+1))+' 題 </span><span data-split-name="'+i+'">'+esc(it.fname.replace(/\.docx$/,''))+'</span>'+
+        (qbSplitNameWarn(it)?' <span class="qb-split-warn">⚠ 議員姓名未填，請檢查</span>':'')+(!String(it.title).trim()?' <span class="qb-split-warn">⚠ 質詢事項未填</span>':'')+'</span></label>';
+    }).join('')+'</div><div class="qb-split-actions"><button type="button" class="btn primary" data-act="splitgo"></button><button type="button" class="btn" data-act="splitclose">取消</button><span class="hint" id="splitMsg" role="status"></span></div></div></div>';
+  qbSplitRefresh();
+}
+function qbSplitRefresh(){
+  var st=qbSplitState;if(!st||!st.items)return;
+  var n=st.items.filter(function(i){return i.on}).length,btn=$('#modal [data-act="splitgo"]'),msg=$('#splitMsg');
+  if(btn){btn.textContent='下載 ZIP（'+n+' 個檔案）';btn.disabled=st.busy||!n||!qbSplitValidDate(st.date)}
+  if(msg&&!st.busy)msg.textContent=qbSplitValidDate(st.date)?'':'請輸入有效日期（例：1150316），或留空';
+  if(!st.busy)$$('#splitList [data-split-name]').forEach(function(el){el.textContent=st.items[+el.dataset.splitName].fname.replace(/\.docx$/,'')});
+}
+async function runSplit(){
+  var st=qbSplitState;if(!st||st.busy||!st.items||!qbSplitValidDate(st.date))return;
+  var selected=st.items.filter(function(i){return i.on});if(!selected.length)return;
+  st.busy=true;qbSplitRefresh();
+  $$('#modal #splitDate,#modal input[data-si]').forEach(function(el){el.disabled=true});
+  var msg=$('#splitMsg');
+  try{
+    var out=new JSZip();
+    for(var k=0;k<selected.length;k++){
+      if(qbSplitState!==st)return;
+      if(msg)msg.textContent='製作中… '+(k+1)+'/'+selected.length;
+      var xml=qbSplitBuildXML(st.xml,selected[k]),z=await JSZip.loadAsync(st.buf);
+      z.file('word/document.xml',xml);
+      out.file(selected[k].fname,await z.generateAsync({type:'uint8array',compression:'DEFLATE'}));
+    }
+    var blob=await out.generateAsync({type:'blob',compression:'STORE'});
+    if(qbSplitState!==st)return;
+    var ok=await downloadBlob('拆分-'+st.name.replace(/\.docx$/i,'')+'.zip',blob);
+    if(qbSplitState!==st)return;
+    if(ok){qbSplitClose();toast('已輸出 '+selected.length+' 個 Word 檔');return}
+  }catch(err){if(qbSplitState===st)toast('拆分失敗：'+(err.message||err))}
+  finally{if(qbSplitState===st){st.busy=false;$$('#modal #splitDate,#modal input[data-si]').forEach(function(el){el.disabled=false});qbSplitRefresh()}}
+}
+
 /* ───────── 備份 ───────── */
 function fmtStamp(iso){var d=new Date(iso);if(isNaN(d))return '';var p=function(n){return String(n).padStart(2,'0')};return (d.getFullYear()-1911)+'/'+p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())}
 var qbBackupStatus=null,qbBackupStatusToken=null,qbBackupBusy=false;
@@ -2168,7 +2341,7 @@ async function saveRoster(){
   }catch(e){toast('名冊儲存失敗，請稍後重試')}
   finally{qbRosterSaving=false}
 }
-function closeModal(){qbDocsClosePreview();$('#modal').innerHTML=''}
+function closeModal(){qbSplitState=null;qbDocsClosePreview();$('#modal').innerHTML=''}
 
 /* ───────── Word 匯出（自行產生 .docx） ───────── */
 function xe(s){return String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
@@ -2864,6 +3037,8 @@ document.addEventListener('click',function(e){
     case 'kw':S.q=d.v;renderList();break;
     case 'settings':openSettings();break;
     case 'roster':openRoster();break;
+    case 'splitgo':runSplit();break;
+    case 'splitclose':if(e.target===t||t.tagName==='BUTTON')qbSplitClose();break;
     case 'rettoggle':S.retOpen=!S.retOpen;renderResults();break;
     case 'rosave':saveRoster();break;
     case 'mclose':if(e.target===t||t.tagName==='BUTTON')closeModal();break;
@@ -2908,6 +3083,10 @@ document.addEventListener('click',function(e){
   }
 });
 document.addEventListener('input',function(e){
+  if(qbSplitState&&qbSplitState.items&&!qbSplitState.busy&&e.target.id==='splitDate'){
+    qbSplitState.date=e.target.value.replace(/\D/g,'').slice(0,8);e.target.value=qbSplitState.date;
+    qbSplitUniqueNames(qbSplitState.items,qbSplitState.date);qbSplitRefresh();return;
+  }
   if(e.target.id==='dsq'){S.dq=e.target.value;renderDocList();return}
   if(e.target.id==='dpsearch'){S.dpq=e.target.value;renderDocList();return}
   if(e.target.id==='gsearch'){S.gq=e.target.value;refreshGroups()}
@@ -2917,6 +3096,10 @@ document.addEventListener('input',function(e){
 });
 var gTimers={};
 function debouncedGroupSave(g){clearTimeout(gTimers[g.id]);gTimers[g.id]=setTimeout(function(){saveGroup(g)},600)}
+document.addEventListener('change',function(e){
+  var st=qbSplitState,t=e.target;if(!st||!st.items||st.busy||!t.dataset||t.dataset.si===undefined)return;
+  var item=st.items[+t.dataset.si];if(item){item.on=t.checked;qbSplitRefresh()}
+});
 document.addEventListener('change',qbDocHandleChange);
 document.addEventListener('keydown',qbDocHandleKey);
 document.addEventListener('keydown',function(e){if(e.key==='Escape' &&$('#modal').firstChild)closeModal()});
@@ -2927,6 +3110,8 @@ $('#newCase').addEventListener('click',newCase);
 $('#qbEditLogin').addEventListener('click',qbEnableEditing);
 $('#qbEditLogout').addEventListener('click',qbLogoutEditor);
 $('#qbOwnerEditorsBtn').addEventListener('click',qbOpenEditorsPanel);
+$('#splitBtn').addEventListener('click',function(){$('#splitFile').click()});
+$('#splitFile').addEventListener('change',onSplitFile);
 $('#batchBtn').addEventListener('click',function(){$('#batchFile').click()});
 $('#batchFile').addEventListener('change',onBatch);
 $('#bkExport').addEventListener('click',exportBackup);
@@ -3072,6 +3257,17 @@ boot();
 </script>
 
 <style>
+/* Word 拆分預覽：獨立浮窗，保留原有題庫功能 */
+.qb-split-modal{max-width:860px;width:100%;display:flex;flex-direction:column;max-height:90vh;min-height:0}
+.qb-split-date{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px}
+.qb-split-date input{width:160px;max-width:100%}
+#splitList{min-height:0;max-height:52vh;overflow-y:auto;border:1px solid var(--line);border-radius:6px}
+.qb-split-row{display:flex;gap:10px;align-items:flex-start;padding:8px 10px;border-bottom:1px dashed var(--line);cursor:pointer}
+.qb-split-row:last-child{border-bottom:0}
+.qb-split-row>input{flex:0 0 auto;margin-top:5px}
+.qb-split-row>span{flex:1;min-width:0;overflow-wrap:anywhere}
+.qb-split-warn{color:var(--danger);font-size:12px}
+.qb-split-actions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;align-items:center;flex:0 0 auto}
 /* 卸任議員：標記僅供顯示，名冊入口限編輯權限 */
 .rtag{display:inline;font-size:11px;font-weight:400;color:var(--muted);margin-left:5px;white-space:nowrap;letter-spacing:0}
 .who-chip .rtag{color:inherit;opacity:.9}
