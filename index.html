@@ -501,6 +501,22 @@ function topicsOf(c){
   return out;
 }
 function councilorLabel(c){var n=who(c);return n?n+'議員':''}
+// 卸任名冊是獨立的顯示設定，不修改題目中的姓名。
+var DEFAULT_RETIRED=['朱信強','陳明澤','方信淵','陸淑美','陳善慧','吳利成','張漢忠','曾麗燕','蔡武宏','黃彥毓','王耀裕','王義雄','范織欽'];
+function retiredMap(){
+  var stored=S.settings&&S.settings.retired,m=Object.create(null);
+  if(stored&&typeof stored==='object'&&!Array.isArray(stored)){
+    Object.keys(stored).forEach(function(n){
+      var term=typeof stored[n]==='string'?stored[n].trim().replace(/^卸任[-－]?\s*/,''):'';
+      if(n&&term)m[n]=term;
+    });
+  }else DEFAULT_RETIRED.forEach(function(n){m[n]='第4屆'});
+  return m;
+}
+function retTag(n,rm){
+  var term=(rm||retiredMap())[n];
+  return term?'<span class="rtag">卸任-'+esc(term)+'</span>':'';
+}
 var toastT;
 function toast(msg){var el=$('#toast');el.textContent=msg;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(function(){el.hidden=true},2600)}
 function armed(btn,label,fn){
@@ -642,7 +658,7 @@ var Store={mode:'cloud',mem:{},watchers:{},cloudIds:new Set(),
 var S={cases:new Map(),groups:new Map(),settings:{},ready:false,loadErr:false,
   q:'',type:'',session:'',councilor:'',scope:'active',sort:'updated',
   detailId:null,verId:null,gPicker:null,gq:'',openGroups:new Set(),idx:new Map(),
-  saving:0,exportHeader:false,openTopics:new Set()};
+  saving:0,exportHeader:false,openTopics:new Set(),retOpen:false};
 Object.assign(S,{docs:new Map(),docSettings:{},docRevision:0,dq:'',dpq:'',dPicker:null,dsel:{c:'',s:''},openCats:new Set(),openSubs:new Set(),openDocs:new Set(),catEdit:null,subEdit:null});
 var editor=null;
 
@@ -789,23 +805,33 @@ function renderList(){
   renderResults();
 }
 function pickCouncilor(name){
-  S.councilor=name||'';if(name)S.scope='all';
+  S.councilor=name||'';if(name){S.scope='all';if(retiredMap()[name])S.retOpen=true;}
   renderList();
 }
 function renderResults(){
   if(!$('#results'))return;
   var toks=tokens(S.q),res=filteredCases(),act=activeSessions();
   /* side + mobile select */
-  var cc=councilorCounts();
+  var cc=councilorCounts(),rm=retiredMap();
+  var active=cc.filter(function(p){return !rm[p[0]]}),retired=cc.filter(function(p){return !!rm[p[0]]});
+  function sideButton(p){
+    return '<li><button type="button" data-act="who" data-v="'+esc(p[0])+'" aria-pressed="'+(S.councilor===p[0])+'"><span class="qb-councilor-label">'+esc(p[0])+retTag(p[0],rm)+'</span><span class="n">'+p[1]+'</span></button></li>';
+  }
+  function mobileOption(p){
+    return '<option value="'+esc(p[0])+'"'+(S.councilor===p[0]?' selected':'')+'>'+esc(p[0])+(rm[p[0]]?'（卸任-'+esc(rm[p[0]])+'）':'')+'（'+p[1]+'）</option>';
+  }
   $('#side').innerHTML='<h2>議員</h2><ul class="cl"><li><button type="button" data-act="who" data-v="" aria-pressed="'+(!S.councilor)+'"><span>全部議員</span><span class="n">'+scopedCases().length+'</span></button></li>'+
-    cc.map(function(p){return '<li><button type="button" data-act="who" data-v="'+esc(p[0])+'" aria-pressed="'+(S.councilor===p[0])+'"><span>'+esc(p[0])+'</span><span class="n">'+p[1]+'</span></button></li>'}).join('')+'</ul>';
-  $('#msel').innerHTML='<option value="">全部議員</option>'+cc.map(function(p){return '<option value="'+esc(p[0])+'"'+(S.councilor===p[0]?' selected':'')+'>'+esc(p[0])+'（'+p[1]+'）</option>'}).join('');
+    active.map(sideButton).join('')+
+    (retired.length?'<li><button type="button" class="rhead" data-act="rettoggle" aria-expanded="'+S.retOpen+'"><span>'+(S.retOpen?'▾':'▸')+' 卸任議員</span><span>'+retired.length+' 位</span></button></li>'+(S.retOpen?retired.map(sideButton).join(''):''):'')+
+    '</ul><div class="qb-roster-side"><button type="button" class="linkbtn qb-roster-edit" data-act="roster">管理議員名冊</button></div>';
+  $('#msel').innerHTML='<option value="">全部議員</option>'+active.map(mobileOption).join('')+
+    (retired.length?'<optgroup label="卸任議員">'+retired.map(mobileOption).join('')+'</optgroup>':'');
   /* scope bar */
   $('#scope').innerHTML='<span class="seg" role="group" aria-label="範圍"><button type="button" data-act="scope" data-v="active" aria-pressed="'+(S.scope==='active')+'">適用會期</button><button type="button" data-act="scope" data-v="all" aria-pressed="'+(S.scope==='all')+'">全部歷來</button></span>'+
     (S.scope==='active'?'<span>目前適用：'+(act.length?act.map(function(s){return esc(s)}).join('、'):'（尚未有題目）')+(S.settings&&Array.isArray(S.settings.activeSessions)?'':'（自動取最新會期）')+'</span>':'<span>顯示所有會期的題目</span>')+
-    '<button type="button" class="linkbtn" data-act="settings">設定適用會期</button>';
+    '<button type="button" class="linkbtn" data-act="settings">設定適用會期</button><button type="button" class="linkbtn qb-roster-mobile qb-roster-edit" data-act="roster">議員名冊</button>';
   /* heading when a councilor is chosen */
-  $('#whohead').innerHTML=S.councilor?'<div class="whohead"><h2>'+esc(S.councilor)+(S.councilor===NONAME?'':' 議員')+'</h2><span class="status">'+(S.scope==='all'?'歷來':'適用會期內')+'共 '+res.length+' 題</span><button type="button" class="chip x" data-act="who" data-v="">清除議員篩選</button></div>':'';
+  $('#whohead').innerHTML=S.councilor?'<div class="whohead"><h2>'+esc(S.councilor)+(S.councilor===NONAME?'':' 議員')+retTag(S.councilor,rm)+'</h2><span class="status">'+(S.scope==='all'?'歷來':'適用會期內')+'共 '+res.length+' 題</span><button type="button" class="chip x" data-act="who" data-v="">清除議員篩選</button></div>':'';
   var cnt='<div class="status" style="margin:0 2px 8px">共 '+res.length+' 題'+(S.q?'，符合「'+esc(S.q)+'」':'')+'</div>';
   if(!res.length){
     var none=!S.cases.size;
@@ -818,7 +844,7 @@ function renderResults(){
       (c.topic?'<div class="topic">'+hl(c.topic,toks)+'</div>':'')+
       ((c.keywords&&c.keywords.length)?'<div class="chips" style="margin-top:4px">'+c.keywords.map(function(k){return '<button type="button" class="chip kw" data-act="kw" data-v="'+esc(k)+'">'+esc(k)+'</button>'}).join('')+'</div>':'')+
       (sn?'<div class="snip">'+hl(sn,toks)+'</div>':'')+'</td>'+
-      '<td data-label="議員">'+namesOf(c).map(function(n){return '<button type="button" class="linkbtn" data-act="who" data-v="'+esc(n)+'">'+hl(n,toks)+'</button>'}).join('、')+'</td>'+
+      '<td data-label="議員">'+namesOf(c).map(function(n){return '<button type="button" class="linkbtn" data-act="who" data-v="'+esc(n)+'">'+hl(n,toks)+retTag(n,rm)+'</button>'}).join('、')+'</td>'+
       '<td data-label="質詢日期" class="num">'+roc(c.qDate)+'</td>'+
       '<td data-label="會期">'+sessionsOf(c).map(esc).join('<br>')+'</td>'+
       '<td data-label="類型"><span class="pill '+typeCls(c.type)+'">'+esc(c.type||'')+'</span></td>'+
@@ -953,8 +979,10 @@ function toolbarHTML(){
   '</div>';
 }
 function fillTitle(){
-  var c=curCase();var t=$('#dtitle');if(!t)return;
-  t.textContent=(councilorLabel(c)?councilorLabel(c)+'｜':'')+(c.subject?c.subject.replace(/\s+/g,' ').slice(0,60)+(c.subject.length>60?'…':''):'新題目');
+  var c=curCase();var t=$('#dtitle');if(!t||!c)return;
+  var ns=namesOf(c),rm=retiredMap();
+  var label=ns.map(function(n,i){return esc(n)+(i===ns.length-1?'議員':'')+retTag(n,rm)}).join('、');
+  t.innerHTML=(label?label+'｜':'')+esc(c.subject?c.subject.replace(/\s+/g,' ').slice(0,60)+(c.subject.length>60?'…':''):'新題目');
 }
 function exportName(c){
   var n=councilorLabel(c);
@@ -1951,7 +1979,7 @@ function renderTopicList(){
     (S.scope==='active'?'<span>目前適用：'+(act.length?act.map(esc).join('、'):'（尚未有題目）')+'</span>':'<span>顯示所有會期的題目</span>')+
     (toks.length?'<span>搜尋中，已自動展開符合的主題</span>':'<button type="button" class="linkbtn" data-act="tall" data-v="1">全部展開</button><button type="button" class="linkbtn" data-act="tall" data-v="0">全部收合</button>');
   var vis=scopedCases().filter(function(c){return !toks.length||matchScore(c,toks)>=0});
-  var map=topicMap(vis),keys=orderedTopics(map);
+  var map=topicMap(vis),keys=orderedTopics(map),rm=retiredMap();
   if(!keys.length){host.innerHTML='<div class="tablewrap"><div class="empty"><h3>沒有符合的題目</h3>'+(S.cases.size?'換個關鍵字，或切換上方範圍。':'先到「題目清單」新增題目，並填上議題主題。')+'</div></div>';return}
   var movable=keys.filter(function(k){return k!==NOTOPIC});
   host.innerHTML=keys.map(function(k){
@@ -1984,7 +2012,7 @@ var cs=map[k].slice().sort(function(a,b){
     return '<section class="tcard" data-topic="'+esc(k)+'"><header class="thead">'+
       (k===NOTOPIC||!qbCanSort()?'':'<button type="button" class="grip" draggable="true" aria-label="拖曳調整順序" title="拖曳調整順序">⠿</button>')+
       '<h2 class="tt"><button type="button" class="tmain" data-act="ttoggle" data-k="'+esc(k)+'" aria-expanded="'+open+'"><span class="chev" aria-hidden="true">'+(open?'▾':'▸')+'</span><span class="tbox"><span class="tname">'+esc(topicLabel(k))+' <span class="hint">'+cs.length+' 題</span></span>'+
-      '<span class="tnames">'+(nm.length?nm.map(function(n){return '<span class="who-chip">'+esc(n)+'</span>'}).join(''):'<span class="hint">（未填議員）</span>')+'</span></span></button></h2>'+
+      '<span class="tnames">'+(nm.length?nm.map(function(n){return '<span class="who-chip'+(rm[n]?' ret':'')+'">'+esc(n)+retTag(n,rm)+'</span>'}).join(''):'<span class="hint">（未填議員）</span>')+'</span></span></button></h2>'+
       (k===NOTOPIC||!qbCanSort()?'':'<button type="button" class="mv" data-act="tmove" data-k="'+esc(k)+'" data-d="-1" aria-label="上移"'+(mi<=0?' disabled':'')+'>↑</button><button type="button" class="mv" data-act="tmove" data-k="'+esc(k)+'" data-d="1" aria-label="下移"'+(mi>=movable.length-1?' disabled':'')+'>↓</button>')+
       '</header><div class="tbody"'+(open?'':' hidden')+'>'+rows+blocks+'</div></section>';
   }).join('');
@@ -2101,6 +2129,44 @@ function openSettings(){
   $('#modal').innerHTML='<div class="overlay" data-act="mclose"><div class="modal" role="dialog" aria-label="適用會期設定"><h2>適用會期</h2><p class="hint" style="margin:0 0 10px">勾選目前仍會用到的會期。清單預設只顯示這些會期的題目，舊題目仍可在「全部歷來」找到。</p>'+
     (sess.length?sess.map(function(s){return '<label class="ck"><input type="checkbox" value="'+esc(s)+'"'+(act.indexOf(s)>=0?' checked':'')+'> '+esc(s)+'</label>'}).join(''):'<p class="hint">還沒有任何會期，請先新增題目。</p>')+
     '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button type="button" class="btn primary" data-act="msave">儲存</button><button type="button" class="btn" data-act="mauto">改回自動（最新會期）</button><button type="button" class="btn" data-act="mclose">取消</button></div></div></div>';
+}
+/* ───────── 議員名冊管理 ───────── */
+var qbRosterSaving=false;
+function openRoster(){
+  if(!qbCanSort())return;
+  if(qbRosterSaving){toast('議員名冊儲存中，請稍候');return}
+  var rm=retiredMap(),names=new Set(Object.keys(rm));
+  S.cases.forEach(function(c){namesOf(c).forEach(function(n){if(n&&n!==NONAME)names.add(n)})});
+  var list=Array.from(names).sort(function(a,b){return a.localeCompare(b,'zh-Hant')});
+  $('#modal').innerHTML='<div class="overlay" data-act="mclose"><div class="modal qb-roster-modal" role="dialog" aria-label="議員名冊" aria-modal="true"><h2>議員名冊</h2>'+
+    '<p class="hint" style="margin:0 0 10px">勾選卸任並填屆次，取消勾選即移回現任區。只更新畫面註記，不修改原有姓名及題目。</p>'+
+    (list.length?'<div class="qb-roster-head"><span>議員姓名</span><span>卸任</span><span>卸任屆次</span></div><div class="qb-roster-list">'+list.map(function(n){
+      return '<div class="qb-roster-row"><span>'+esc(n)+'</span><label class="qb-roster-check"><input type="checkbox" data-rn="'+esc(n)+'" aria-label="'+esc(n)+'卸任"'+(rm[n]?' checked':'')+'></label><input type="text" data-rt="'+esc(n)+'" value="'+esc(rm[n]||'第4屆')+'" aria-label="'+esc(n)+'卸任屆次" placeholder="第4屆"></div>';
+    }).join('')+'</div>':'<p class="hint">還沒有任何議員。</p>')+
+    '<div class="qb-roster-actions"><button type="button" class="btn primary" data-act="rosave">儲存</button><button type="button" class="btn" data-act="mclose">取消</button></div></div></div>';
+}
+async function saveRoster(){
+  if(!qbCanSort()||qbRosterSaving||!$('#modal .qb-roster-modal'))return;
+  if(qbTokenRemaining(qbEditorToken)<=0){toast('登入憑證已到期，請重新登入');return}
+  var terms=new Map(),r=Object.create(null);
+  $$('#modal input[data-rt]').forEach(function(el){terms.set(el.dataset.rt,el.value.trim().replace(/^卸任[-－]?\s*/,''))});
+  $$('#modal input[data-rn]').forEach(function(cb){if(cb.checked)r[cb.dataset.rn]=terms.get(cb.dataset.rn)||'第4屆'});
+  S.settings.retired=r;
+  if(S.councilor&&r[S.councilor])S.retOpen=true;
+  qbRosterSaving=true;
+  var saving=saveSettings();
+  closeModal();
+  // 即時更新顯示，雲端以既有設定序列化機制儲存，不寫入任何題目。
+  if($('#results'))renderResults();
+  else if($('#topicList'))renderTopicList();
+  else if(S.detailId)fillTitle();
+  toast('議員名冊儲存中…');
+  try{
+    await saving;
+    if(failedSaves.has('meta/settings'))toast('名冊尚未儲存至雲端，請按重試儲存');
+    else toast('已儲存議員名冊');
+  }catch(e){toast('名冊儲存失敗，請稍後重試')}
+  finally{qbRosterSaving=false}
 }
 function closeModal(){qbDocsClosePreview();$('#modal').innerHTML=''}
 
@@ -2785,7 +2851,7 @@ document.addEventListener('click',function(e){
   var a=t.dataset.act,d=t.dataset;
   if(qbDocHandleClick(a,d,t))return;
   if(a==='bkgo')return;
-  if(['settings','msave','mauto','tmove','gadd','gjoin','gremove','gdel','gpick'].includes(a)&&!qbCanSort())return;
+  if(['settings','msave','mauto','roster','rosave','tmove','gadd','gjoin','gremove','gdel','gpick'].includes(a)&&!qbCanSort())return;
   if(!document.body.classList.contains('qb-editor')){
   if(['delcase','vnew','vadd','vdel','importdocx','upload','fadd','fdel','gadd','gremove','gdel','gjoin','tmove','bkgo'].indexOf(a)>=0){
     return;
@@ -2793,10 +2859,13 @@ document.addEventListener('click',function(e){
 }
   switch(a){
     case 'who':
-      if(S.detailId){S.councilor=d.v;S.scope='all';go('list')}else pickCouncilor(d.v);break;
+      if(S.detailId){S.councilor=d.v;S.scope='all';if(retiredMap()[d.v])S.retOpen=true;go('list')}else pickCouncilor(d.v);break;
     case 'scope':S.scope=d.v;renderList();break;
     case 'kw':S.q=d.v;renderList();break;
     case 'settings':openSettings();break;
+    case 'roster':openRoster();break;
+    case 'rettoggle':S.retOpen=!S.retOpen;renderResults();break;
+    case 'rosave':saveRoster();break;
     case 'mclose':if(e.target===t||t.tagName==='BUTTON')closeModal();break;
     case 'msave':{var ch=$$('#modal input[type=checkbox]:checked').map(function(i){return i.value});S.settings.activeSessions=ch;saveSettings();closeModal();renderList();toast('已更新適用會期');break}
     case 'mauto':delete S.settings.activeSessions;saveSettings();closeModal();renderList();toast('已改回自動');break;
@@ -2901,6 +2970,7 @@ function onMeta(list){
   var rn=routeName();
   if(rn==='list'&&$('#results'))renderResults();
   else if(rn==='topics'&&$('#topicList'))renderTopicList();
+  else if(S.detailId)fillTitle();
 }
 function updateModebar(){
   $('#modebar').innerHTML=Store.mode==='local'?'<div class="modebar">目前是本機暫存模式（未登入或無法連線資料庫），資料只存在這個瀏覽器，清除瀏覽資料就會消失。</div>':'';
@@ -2929,7 +2999,12 @@ function qbSessionNotice(){
   if(bar.hidden)return;
   var msg=warn?(left<=0?'登入憑證已到期，請重新登入。':'登入憑證約 '+Math.ceil(left/60000)+' 分鐘後到期。'):'';
   if(drafts.length)msg+=' 內容區不可空白，可點選［從 Word 檔匯入為新版本］進行資料辨識上傳建檔，或直接輸入答覆內容；並請填寫質詢／索資事項。';
-  if(errors.length)msg+=' 雲端儲存失敗，未儲存題目：'+errors.length+' 筆。';
+  if(errors.length){
+    var caseErrors=errors.filter(function(x){return x.coll==='cases'}).length;
+    var configErrors=errors.length-caseErrors;
+    if(caseErrors)msg+=' 雲端儲存失敗，未儲存題目：'+caseErrors+' 筆。';
+    if(configErrors)msg+=' 有名冊或其他設定尚未儲存至雲端。';
+  }
   if(items.length)msg+=' 請勿重新整理或關閉頁面。';
   document.getElementById('qbSessionMessage').textContent=msg;
   var btn=document.getElementById('qbRenewBtn');btn.hidden=!(warn||errors.length);btn.style.display=btn.hidden?'none':'';btn.textContent=warn?'重新登入並重試儲存':'重試儲存';
@@ -2997,6 +3072,29 @@ boot();
 </script>
 
 <style>
+/* 卸任議員：標記僅供顯示，名冊入口限編輯權限 */
+.rtag{display:inline;font-size:11px;font-weight:400;color:var(--muted);margin-left:5px;white-space:nowrap;letter-spacing:0}
+.who-chip .rtag{color:inherit;opacity:.9}
+.who-chip.ret{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.cl button[aria-pressed="true"] .rtag{color:inherit;opacity:.9}
+.cl .rhead{display:flex;width:100%;justify-content:space-between;border:0;border-top:1px solid var(--line);background:none;padding:8px 10px 4px;margin-top:6px;cursor:pointer;font-size:12px;letter-spacing:.03em;color:var(--muted);border-radius:0}
+.cl .rhead:hover{background:var(--accent-soft)}
+.qb-councilor-label{min-width:0;overflow-wrap:anywhere}
+.cl .n{flex-shrink:0}
+.qb-roster-side{padding:10px 10px 2px;font-size:13px}
+.qb-roster-mobile{display:none}
+body:not(.qb-editor) .qb-roster-edit{display:none!important}
+#dtitle .rtag{font-size:13px;vertical-align:baseline}
+.qb-roster-modal{max-width:520px;display:flex;flex-direction:column;max-height:85vh}
+.qb-roster-head,.qb-roster-row{display:grid;grid-template-columns:minmax(0,1fr) 52px minmax(90px,120px);gap:10px;align-items:center;padding:6px 2px}
+.qb-roster-head{color:var(--muted);font-size:12px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.qb-roster-head span:nth-child(2){text-align:center}
+.qb-roster-list{overflow:auto;min-height:0;flex:1}
+.qb-roster-row{border-bottom:1px solid var(--line)}
+.qb-roster-check{display:flex;justify-content:center}
+.qb-roster-row input[type=text]{width:100%;font-size:14px}
+.qb-roster-actions{display:flex;gap:8px;padding-top:14px;flex:0 0 auto}
+@media(max-width:900px){.qb-roster-mobile{display:inline-block}}
 /* 題目可歸入多個主題 */
 .qb-topic-tags{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:40px;padding:6px 8px;background:var(--surface);border:1px solid var(--line);border-radius:6px}
 .qb-topic-tag{max-width:100%;display:inline-flex;align-items:center;gap:6px;padding:4px 10px;background:var(--accent-soft);color:var(--accent);font-size:14px;border-radius:999px;overflow-wrap:anywhere}
