@@ -2201,6 +2201,145 @@ function qbSplitRefresh(){
   if(msg&&!st.busy)msg.textContent=qbSplitValidDate(st.date)?'':'請輸入有效日期（例：1150316），或留空';
   if(!st.busy)$$('#splitList [data-split-name]').forEach(function(el){el.textContent=st.items[+el.dataset.splitName].fname.replace(/\.docx$/,'')});
 }
+/* 每題建立獨立 OOXML 套件：只保留正文所引用的資源及必要樣式。 */
+var QB_SPLIT_RELNS='http://schemas.openxmlformats.org/package/2006/relationships';
+var QB_SPLIT_CTNS='http://schemas.openxmlformats.org/package/2006/content-types';
+function qbPkgParse(xml,part){
+  var d=new DOMParser().parseFromString(xml,'application/xml');
+  if(!d.documentElement||d.getElementsByTagName('parsererror').length)throw new Error('Word 的 '+part+' 格式無法讀取');
+  return d;
+}
+function qbPkgXML(doc){
+  var xml=new XMLSerializer().serializeToString(doc);
+  return /^<\?xml/.test(xml)?xml:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+xml;
+}
+function qbPkgElements(node){return Array.prototype.slice.call(node.getElementsByTagName('*'))}
+function qbPkgWordNodes(node,name){return Array.prototype.slice.call(node.getElementsByTagNameNS(WNS,name))}
+function qbPkgUsedRelations(doc){
+  var ids=new Set();
+  qbPkgElements(doc).forEach(function(el){
+    Array.prototype.forEach.call(el.attributes||[],function(a){
+      if(a.value&&(/\/relationships$/.test(a.namespaceURI||'')||
+        (a.namespaceURI==='urn:schemas-microsoft-com:office:office'&&a.localName==='relid')))ids.add(a.value);
+    });
+  });
+  return ids;
+}
+function qbPkgWordId(el){return el.getAttributeNS(WNS,'id')||el.getAttribute('w:id')}
+function qbPkgRefIds(doc,names){
+  var ids=new Set();
+  names.forEach(function(name){qbPkgWordNodes(doc,name).forEach(function(el){var id=qbPkgWordId(el);if(id!==null&&id!=='')ids.add(id)})});
+  return ids;
+}
+function qbPkgRelsPath(part){
+  if(!part)return '_rels/.rels';
+  var p=part.lastIndexOf('/');return (p>=0?part.slice(0,p+1):'')+'_rels/'+part.slice(p+1)+'.rels';
+}
+function qbPkgResolve(source,part,target){
+  // Relationship 的 Target 相對於來源 part，而不是 .rels 自己所在的資料夾。
+  var raw=String(target||'').split('#')[0],prefix=part.slice(0,part.lastIndexOf('/')+1);
+  function normalize(value){
+    var arr=(value.charAt(0)==='/'?value.slice(1):prefix+value).split('/'),out=[];
+    arr.forEach(function(x){if(!x||x==='.')return;if(x==='..'){if(!out.length)throw new Error('Word 關聯路徑不正確');out.pop()}else out.push(x)});
+    return out.join('/');
+  }
+  if(!raw)return '';
+  var exact=normalize(raw);if(source.file(exact))return exact;
+  var decoded;try{decoded=normalize(decodeURIComponent(raw))}catch(e){decoded=exact}
+  return source.file(decoded)?decoded:exact;
+}
+function qbPkgStripEmbeddedFonts(doc,part){
+  // 字型名稱、字型大小、樣式不變；移除可達數 MB 的內嵌字型副本。
+  if(/(?:^|\/)fontTable\.xml$/i.test(part)){
+    ['embedRegular','embedBold','embedItalic','embedBoldItalic'].forEach(function(name){
+      qbPkgWordNodes(doc,name).forEach(function(n){if(n.parentNode)n.parentNode.removeChild(n)});
+    });
+  }
+  if(/(?:^|\/)settings\.xml$/i.test(part)){
+    ['embedTrueTypeFonts','embedSystemFonts','saveSubsetFonts'].forEach(function(name){
+      qbPkgWordNodes(doc,name).forEach(function(n){if(n.parentNode)n.parentNode.removeChild(n)});
+    });
+  }
+}
+function qbPkgTrimNotes(doc,part,refs){
+  var m=/(?:^|\/)(footnotes|endnotes|comments)\.xml$/i.exec(part);if(!m)return;
+  var key=m[1].toLowerCase(),singular=key==='footnotes'?'footnote':key==='endnotes'?'endnote':'comment',ids=refs[key];
+  qbPkgWordNodes(doc,singular).forEach(function(el){
+    var id=qbPkgWordId(el),type=el.getAttributeNS(WNS,'type')||el.getAttribute('w:type');
+    // 分隔符屬於系統必要元素，而非其他題目文字。
+    if(!ids.has(id)&&!(key!=='comments'&&(type==='separator'||type==='continuationSeparator'||type==='continuationNotice'||Number(id)<0))){
+      if(el.parentNode)el.parentNode.removeChild(el);
+    }
+  });
+}
+async function qbSplitSmallDoc(source,xml){
+  var main='word/document.xml',mainDoc=qbPkgParse(xml,main),out=new JSZip(),kept=new Set(),walking=new Set();
+  var refs={
+    footnotes:qbPkgRefIds(mainDoc,['footnoteReference']),
+    endnotes:qbPkgRefIds(mainDoc,['endnoteReference']),
+    comments:qbPkgRefIds(mainDoc,['commentReference','commentRangeStart','commentRangeEnd'])
+  };
+  var hasCustom=qbPkgWordNodes(mainDoc,'dataBinding').length>0;
+  var mainImplicit=new Set(['styles','stylesWithEffects','numbering','settings','webSettings','fontTable','theme']);
+  var commentTypes=new Set(['comments','commentsExtended','commentsIds','commentsExtensible','people','person']);
+  // 這些關聯必須由 XML 內的關聯 ID 實際引用。與必要的隱含關聯不同。
+  var explicit=new Set(['image','hyperlink','header','footer','oleObject','package','chart','diagramData','diagramLayout','diagramQuickStyle','diagramColors','diagramDrawing','audio','video','media','control','aFChunk','altChunk','font','attachedTemplate','printerSettings']);
+  function keepRel(part,rel,used){
+    var type=String(rel.getAttribute('Type')||'').split('/').pop(),id=rel.getAttribute('Id');
+    if(!part)return ['officeDocument','core-properties','extended-properties','custom-properties'].includes(type);
+    if(used.has(id))return true;
+    if(part===main){
+      if(mainImplicit.has(type))return true;
+      if(type==='footnotes'||type==='endnotes')return refs[type].size>0;
+      if(commentTypes.has(type))return refs.comments.size>0;
+      if(type==='customXml')return hasCustom;
+      return false;
+    }
+    // 子零件（圖表、SmartArt 等）保留未知的隱含關聯，以免破壞實際需要的物件。
+    if(explicit.has(type))return false;
+    return true;
+  }
+  async function visit(part){
+    if(walking.has(part))return;walking.add(part);
+    var doc=null,used=new Set();
+    if(part){
+      var entry=source.file(part);if(!entry)throw new Error('Word 缺少必要資源：'+part);
+      if(part===main||/\.(xml|vml)$/i.test(part)){
+        doc=part===main?mainDoc:qbPkgParse(await entry.async('string'),part);
+        qbPkgStripEmbeddedFonts(doc,part);qbPkgTrimNotes(doc,part,refs);
+        used=qbPkgUsedRelations(doc);out.file(part,qbPkgXML(doc));
+      }else out.file(part,await entry.async('uint8array'));
+      kept.add(part);
+    }
+    var relPath=qbPkgRelsPath(part),relFile=source.file(relPath);if(!relFile)return;
+    var relDoc=qbPkgParse(await relFile.async('string'),relPath);
+    var rels=Array.prototype.slice.call(relDoc.getElementsByTagNameNS(QB_SPLIT_RELNS,'Relationship'));
+    for(var i=0;i<rels.length;i++){
+      var rel=rels[i];
+      if(!keepRel(part,rel,used)){rel.parentNode.removeChild(rel);continue}
+      if(String(rel.getAttribute('TargetMode')||'').toLowerCase()!=='external'){
+        var target=qbPkgResolve(source,part,rel.getAttribute('Target'));
+        if(!target)throw new Error('Word 存在無法解析的關聯：'+part);
+        await visit(target);
+      }
+    }
+    if(relDoc.getElementsByTagNameNS(QB_SPLIT_RELNS,'Relationship').length){
+      out.file(relPath,qbPkgXML(relDoc));kept.add(relPath);
+    }
+  }
+  await visit('');
+  if(!kept.has(main))throw new Error('Word 沒有正確的文件關聯');
+  var ct=source.file('[Content_Types].xml');if(!ct)throw new Error('缺少 Word 內容類型設定');
+  var ctDoc=qbPkgParse(await ct.async('string'),'[Content_Types].xml');
+  Array.prototype.slice.call(ctDoc.getElementsByTagNameNS(QB_SPLIT_CTNS,'Override')).forEach(function(el){
+    var name=String(el.getAttribute('PartName')||'').replace(/^\//,'');
+    var decoded;try{decoded=decodeURIComponent(name)}catch(e){decoded=name}
+    if(!kept.has(name)&&!kept.has(decoded))el.parentNode.removeChild(el);
+  });
+  out.file('[Content_Types].xml',qbPkgXML(ctDoc));
+  return out.generateAsync({type:'uint8array',compression:'DEFLATE',compressionOptions:{level:9}});
+}
+
 async function runSplit(){
   var st=qbSplitState;if(!st||st.busy||!st.items||!qbSplitValidDate(st.date))return;
   var selected=st.items.filter(function(i){return i.on});if(!selected.length)return;
@@ -2208,19 +2347,25 @@ async function runSplit(){
   $$('#modal #splitDate,#modal input[data-si]').forEach(function(el){el.disabled=true});
   var msg=$('#splitMsg');
   try{
-    var out=new JSZip();
+    var out=new JSZip(),source=await JSZip.loadAsync(st.buf),oversize=[];
     for(var k=0;k<selected.length;k++){
       if(qbSplitState!==st)return;
       if(msg)msg.textContent='製作中… '+(k+1)+'/'+selected.length;
-      var xml=qbSplitBuildXML(st.xml,selected[k]),z=await JSZip.loadAsync(st.buf);
-      z.file('word/document.xml',xml);
-      out.file(selected[k].fname,await z.generateAsync({type:'uint8array',compression:'DEFLATE'}));
+      var xml=qbSplitBuildXML(st.xml,selected[k]),data=await qbSplitSmallDoc(source,xml);
+      if(data.byteLength>6*1024*1024)oversize.push({name:selected[k].fname,size:data.byteLength});
+      out.file(selected[k].fname,data);
     }
     var blob=await out.generateAsync({type:'blob',compression:'STORE'});
     if(qbSplitState!==st)return;
     var ok=await downloadBlob('拆分-'+st.name.replace(/\.docx$/i,'')+'.zip',blob);
     if(qbSplitState!==st)return;
-    if(ok){qbSplitClose();toast('已輸出 '+selected.length+' 個 Word 檔');return}
+    if(ok){
+      qbSplitClose();
+      if(oversize.length){
+        $('#modal').innerHTML='<div class="overlay" data-act="mclose"><div class="modal" role="dialog" aria-label="拆分完成"><h2>ZIP 已輸出</h2><p>已拆分 '+selected.length+' 題，其中 '+oversize.length+' 題實際內容仍超過 6 MB，無法作為題庫原始附件上傳。</p><ul>'+oversize.map(function(f){return '<li>'+esc(f.name)+'（'+(f.size/1048576).toFixed(2)+' MB）</li>'}).join('')+'</ul><button type="button" class="btn primary" data-act="mclose">關閉</button></div></div>';
+      }else toast('已輸出 '+selected.length+' 個 Word 檔；皆未超過 6 MB');
+      return;
+    }
   }catch(err){if(qbSplitState===st)toast('拆分失敗：'+(err.message||err))}
   finally{if(qbSplitState===st){st.busy=false;$$('#modal #splitDate,#modal input[data-si]').forEach(function(el){el.disabled=false});qbSplitRefresh()}}
 }
