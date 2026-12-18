@@ -73,6 +73,13 @@ body:not(.qb-doc-edit) .qb-doc-edit-only,body:not(.qb-doc-edit) .dgrip,body:not(
 .dsec .dsubh .btn{white-space:nowrap}
 .dline{flex-wrap:wrap}
 .dline .dlname{white-space:normal;text-align:left;overflow-wrap:anywhere}
+/* 題目內簽核文件專屬排序把手 */
+#docsBox .qb-case-doc-grip{flex:0 0 auto;cursor:grab;display:inline-flex;align-items:center;justify-content:center;width:29px;height:30px;padding:0;color:var(--muted);font-size:19px;line-height:1;background:var(--surface);border:1px solid var(--line);border-radius:5px;user-select:none}
+#docsBox .qb-case-doc-grip:active{cursor:grabbing}
+#docsBox .qb-case-doc-grip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#docsBox .qb-case-doc-row.qb-case-doc-dragging{opacity:.45}
+#docsBox .qb-case-doc-row.qb-case-doc-before{box-shadow:0 -3px 0 var(--accent)}
+#docsBox .qb-case-doc-row.qb-case-doc-after{box-shadow:0 3px 0 var(--accent)}
 </style></head><body>
 <title>議會題庫</title>
 <meta name="claude:viewport-fit-sides" content="cover">
@@ -1682,7 +1689,94 @@ async function qbDocOpen(id,download){
 }
 
 /* ───────── 簽文庫（只記名稱與連結，檔案放在雲端硬碟或公文系統） ───────── */
-function docsOf(id){var r=[];S.docs.forEach(function(d){if((d.caseIds||[]).indexOf(id)>=0)r.push(d)});return r.sort(function(a,b){return (a.name||'').localeCompare(b.name||'','zh-Hant')})}
+// 題目內的簽文順序獨立於簽文庫的分類排序。
+// 使用原本的 originalSettings 雲端設定介面（與主題排序、卸任名冊相同）。
+function qbCaseDocRank(d,id){
+  var m=S.settings&&S.settings.signDocOrderByCase;
+  var ids=m&&Object.prototype.hasOwnProperty.call(m,id)&&Array.isArray(m[id])?m[id]:[];
+  var i=ids.indexOf(d.id);
+  return i<0?Infinity:i;
+}
+function docsOf(id){
+  var r=[];S.docs.forEach(function(d){if((d.caseIds||[]).indexOf(id)>=0)r.push(d)});
+  return r.sort(function(a,b){
+    var x=qbCaseDocRank(a,id),y=qbCaseDocRank(b,id);
+    return x===y?(a.name||'').localeCompare(b.name||'','zh-Hant'):x-y;
+  });
+}
+function qbCaseDocMove(caseId,docId,targetId,after){
+  var c=curCase();if(!c||String(c.id)!==caseId||!qbDocCanEdit()||!Store.cloudIds.has(caseId))return false;
+  var arr=docsOf(caseId),before=arr.map(function(d){return d.id});
+  var from=arr.findIndex(function(d){return d.id===docId});
+  var target=arr.find(function(d){return d.id===targetId});
+  if(from<0||!target||docId===targetId)return false;
+  var item=arr.splice(from,1)[0],at=arr.indexOf(target)+(after?1:0);arr.splice(at,0,item);
+  if(arr.every(function(d,i){return d.id===before[i]}))return false;
+  var orders=Object.assign(Object.create(null),S.settings.signDocOrderByCase||{});
+  orders[caseId]=arr.map(function(d){return d.id});
+  S.settings.signDocOrderByCase=orders;
+  return true;
+}
+var qbCaseDocSaving=false;
+function qbCaseDocEditable(){return qbDocCanEdit()&&!qbCaseDocSaving&&!qbDocBusy&&!qbDocLoading}
+async function qbCaseDocSave(caseId,docId,targetId,after){
+  if(!qbCaseDocEditable()||!qbCaseDocMove(caseId,docId,targetId,after))return false;
+  qbCaseDocSaving=true;
+  try{
+    renderDocsBox();
+    toast('簽文順序儲存中…');
+    await saveSettings();
+    if(failedSaves.has('meta/settings')){toast('簽文順序尚未儲存至雲端，請按重試儲存');return false}
+    toast('已儲存簽文順序');
+    return true;
+  }catch(e){toast('簽文順序儲存失敗，請重試');return false}
+  finally{qbCaseDocSaving=false}
+}
+var qbCaseDocDrag=null;
+function qbCaseDocClear(){
+  $$('#docsBox .qb-case-doc-row').forEach(function(el){el.classList.remove('qb-case-doc-dragging','qb-case-doc-before','qb-case-doc-after')});
+}
+function qbCaseDocDropTarget(e){
+  var row=e.target.closest&&e.target.closest('#docsBox .qb-case-doc-row');
+  var list=row&&row.closest('.qb-case-doc-list');
+  if(!row||!list||!qbCaseDocDrag||list.dataset.caseId!==qbCaseDocDrag.caseId||!qbCaseDocEditable())return null;
+  return row;
+}
+document.addEventListener('dragstart',function(e){
+  var grip=e.target.closest&&e.target.closest('#docsBox .qb-case-doc-grip');if(!grip)return;
+  var row=grip.closest('.qb-case-doc-row'),list=row&&row.closest('.qb-case-doc-list');
+  if(!row||!list||!qbCaseDocEditable()||!e.dataTransfer){e.preventDefault();return}
+  qbCaseDocDrag={caseId:list.dataset.caseId,docId:row.dataset.caseDoc};
+  e.dataTransfer.effectAllowed='move';
+  try{e.dataTransfer.setData('text/plain',row.dataset.caseDoc);e.dataTransfer.setDragImage(row,20,16)}catch(x){}
+  row.classList.add('qb-case-doc-dragging');
+});
+document.addEventListener('dragover',function(e){
+  var row=qbCaseDocDropTarget(e);if(!row||row.dataset.caseDoc===qbCaseDocDrag.docId)return;
+  e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect='move';
+  $$('#docsBox .qb-case-doc-row').forEach(function(el){el.classList.remove('qb-case-doc-before','qb-case-doc-after')});
+  var r=row.getBoundingClientRect();
+  row.classList.add(e.clientY>r.top+r.height/2?'qb-case-doc-after':'qb-case-doc-before');
+});
+document.addEventListener('drop',function(e){
+  var row=qbCaseDocDropTarget(e);if(!row)return;
+  e.preventDefault();var drag=qbCaseDocDrag,r=row.getBoundingClientRect(),after=e.clientY>r.top+r.height/2;
+  qbCaseDocDrag=null;qbCaseDocClear();
+  if(row.dataset.caseDoc!==drag.docId)qbCaseDocSave(drag.caseId,drag.docId,row.dataset.caseDoc,after);
+});
+document.addEventListener('dragend',function(){qbCaseDocDrag=null;qbCaseDocClear()});
+// 方向鍵亦可調整順序，並在重新繪製後恢復焦點。
+document.addEventListener('keydown',function(e){
+  var grip=e.target.closest&&e.target.closest('#docsBox .qb-case-doc-grip');
+  if(!grip||!['ArrowUp','ArrowDown'].includes(e.key)||!qbCaseDocEditable())return;
+  e.preventDefault();var row=grip.closest('.qb-case-doc-row'),list=row.closest('.qb-case-doc-list');
+  var next=e.key==='ArrowUp'?row.previousElementSibling:row.nextElementSibling;
+  if(!next||!next.dataset.caseDoc)return;
+  var id=row.dataset.caseDoc,caseId=list.dataset.caseId;
+  qbCaseDocSave(caseId,id,next.dataset.caseDoc,e.key==='ArrowDown').then(function(){
+    $$('#docsBox .qb-case-doc-row').forEach(function(el){if(el.dataset.caseDoc===id&&el.closest('.qb-case-doc-list').dataset.caseId===caseId){var btn=el.querySelector('.qb-case-doc-grip');if(btn)btn.focus()}});
+  });
+});
 function docOpenHTML(d){
   if(!d.hasFile&&!d.url)return '<span class="hint">未填連結</span>';
   var logged=qbTokenRemaining(qbEditorToken||qbLoginToken||'')>0;
@@ -1713,7 +1807,8 @@ function renderDocsBox(){
   if(!qbDocLoaded){box.innerHTML=qbDocsStatusHTML();return;}
   var mine=docsOf(c.id),others=[];S.docs.forEach(function(d){if((d.caseIds||[]).indexOf(c.id)<0)others.push(d)});
   others.sort(function(a,b){return (a.name||'').localeCompare(b.name||'','zh-Hant')});
-  box.innerHTML=(mine.length?'<ul class="rel">'+mine.map(function(d){return '<li><b style="flex:1;min-width:180px">'+esc(d.name||'（未命名簽文）')+'</b>'+docOpenHTML(d)+'<span class="hint">共 '+(d.caseIds||[]).filter(function(id){return S.cases.has(id)}).length+' 題</span><button type="button" class="btn small qb-doc-edit-only" data-act="dcrm" data-d="'+esc(d.id)+'" data-c="'+esc(c.id)+'">取消連結</button></li>'}).join('')+'</ul>':'<p class="hint" style="margin:0 0 12px">這個題目還沒有連結簽文。</p>')+
+  var canReorder=qbDocCanEdit()&&Store.cloudIds.has(String(c.id))&&mine.length>1;
+  box.innerHTML=(mine.length?'<ul class="rel qb-case-doc-list" data-case-id="'+esc(c.id)+'">'+mine.map(function(d){return '<li class="qb-case-doc-row" data-case-doc="'+esc(d.id)+'">'+(canReorder?'<button type="button" draggable="true" class="qb-case-doc-grip qb-doc-edit-only" title="拖曳排序（亦可按上下方向鍵）" aria-label="調整此簽文順序">⠿</button>':'')+'<b style="flex:1;min-width:180px">'+esc(d.name||'（未命名簽文）')+'</b>'+docOpenHTML(d)+'<span class="hint">共 '+(d.caseIds||[]).filter(function(id){return S.cases.has(id)}).length+' 題</span><button type="button" class="btn small qb-doc-edit-only" data-act="dcrm" data-d="'+esc(d.id)+'" data-c="'+esc(c.id)+'">取消連結</button></li>'}).join('')+'</ul>':'<p class="hint" style="margin:0 0 12px">這個題目還沒有連結簽文。</p>')+
     (qbDocCanEdit()&&Store.cloudIds.has(String(c.id))?linkPickerHTML(others)+
     '<div class="addgrp" style="margin-top:10px"><input type="text" id="dnc" list="dl_cat2" placeholder="項目名稱">'+catDatalist('dl_cat2')+'<input type="text" id="dns" list="dl_sess4" placeholder="會期（可留空）" style="min-width:110px;max-width:150px">'+sessDatalist('dl_sess4')+'<input type="text" id="dnn" placeholder="簽文名稱（含奉核日期）"><input type="text" id="dnu" placeholder="Google Drive 檔案連結"><button type="button" class="btn small" data-act="dnewcase">新增並連結</button></div>':'');
 }
