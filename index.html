@@ -300,6 +300,10 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
 .thead{display:flex;align-items:center;gap:10px;padding:8px 0}
 .tbody{border-top:1px solid var(--line);margin-top:2px;padding-bottom:8px}
 .thead h2.tt{margin:0;flex:1;min-width:0;font-size:inherit}
+#topicList .qb-topic-rename-form{display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%}
+#topicList .qb-topic-rename-form input{flex:1 1 160px;min-width:0;font-weight:600}
+#topicList .qb-topic-rename-form .btn,#topicList .qb-topic-rename-btn{flex:none;white-space:nowrap}
+body:not(.qb-topic-rename-auth) #topicList .qb-topic-rename-btn,body:not(.qb-topic-rename-auth) #topicList .qb-topic-rename-form{display:none!important}
 .tmain{display:flex;gap:12px;align-items:center;width:100%;border:0;background:none;padding:2px 4px;text-align:left;cursor:pointer;border-radius:6px;min-width:0}
 .tmain:hover .tname{color:var(--accent)}
 .chev{flex:none;width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:5px;background:var(--bg);font-size:13px}
@@ -2057,7 +2061,76 @@ function orderedTopics(m){
   if(m[NOTOPIC])res.push(NOTOPIC);
   return res;
 }
+// 主題改名：只使用既有編輯權限及原有逐題/設定儲存機制。
+var qbTopicRenameEdit=null,qbTopicRenameBusy=false;
+function qbCanRenameTopic(){return qbCanSort()&&qbTokenRemaining(qbEditorToken||'')>0}
+function qbTopicRenameAuthChanged(){
+  var can=qbCanRenameTopic(),had=document.body.classList.contains('qb-topic-rename-auth');
+  document.body.classList.toggle('qb-topic-rename-auth',can);
+  if(!can&&!qbTopicRenameBusy)qbTopicRenameEdit=null;
+  if(can!==had&&$('#topicList'))renderTopicList();
+}
+function qbStartTopicRename(k){
+  if(!qbCanRenameTopic()||qbTopicRenameBusy||k===NOTOPIC||!topicMap(allCasesArr())[k])return;
+  qbTopicRenameEdit={old:k,draft:k};renderTopicList();
+  var el=$('#topicRename');if(el){el.focus();el.select()}
+}
+function qbCancelTopicRename(){
+  if(qbTopicRenameBusy)return;
+  qbTopicRenameEdit=null;renderTopicList();
+}
+function qbRenamedTopics(c,oldName,newName){
+  return Array.from(new Set(topicsOf(c).map(function(name){return name===oldName?newName:name}))).join('、');
+}
+function qbRenamedTopicOrder(order,oldName,newName){
+  var exists=order.indexOf(newName)>=0;
+  return order.reduce(function(out,name){
+    if(name!==oldName)out.push(name);
+    else if(!exists)out.push(newName);
+    return out;
+  },[]);
+}
+async function qbSaveTopicRename(k){
+  if(!qbCanRenameTopic()||qbTopicRenameBusy||!qbTopicRenameEdit||qbTopicRenameEdit.old!==k||k===NOTOPIC)return;
+  var name=qbTopicRenameEdit.draft.trim();
+  if(!name||name===NOTOPIC||/[、\r\n]/.test(name)){toast('請輸入一個有效的主題名稱，不可含「、」或換行');var el=$('#topicRename');if(el)el.focus();return}
+  if(name===k){qbCancelTopicRename();return}
+  var all=allCasesArr(),map=topicMap(all),affected=map[k]||[];
+  if(!affected.length){qbCancelTopicRename();toast('找不到此主題');return}
+  flushEditor();
+  if(S.saving||pending.size||failedSaves.size||dirtyEditor||qbDocBusy||qbCaseDocSaving){toast('請先完成目前尚未儲存的資料，再改名');return}
+  if(affected.some(function(c){return !Store.cloudIds.has(String(c.id))||qbIncomplete(c)})){toast('此主題含尚未完成雲端建檔的題目，請先完成建檔');return}
+  var order=orderedTopics(map).filter(function(x){return x!==NOTOPIC});
+  var merge=!!map[name];
+  if(!window.confirm('將「'+k+'」改為「'+name+'」？\n將更新全部歷來會期共 '+affected.length+' 題。'+(merge?'\n新名稱已存在，會合併主題並避免同一題重複分類。':'')))return;
+  qbTopicRenameBusy=true;renderTopicList();
+  var completed=0;
+  try{
+    for(var i=0;i<affected.length;i++){
+      if(!qbCanRenameTopic()){toast('登入已到期：已儲存 '+completed+'/'+affected.length+' 題；請重新登入後改名其餘題目');return}
+      var c=S.cases.get(affected[i].id);
+      if(!c||!topicsOf(c).includes(k))continue;
+      c.topic=qbRenamedTopics(c,k,name);reindex(c);
+      toast('主題改名儲存中… '+(i+1)+'/'+affected.length);
+      await persist('cases',c);
+      if(failedSaves.has('cases/'+c.id)){
+        toast('已確認儲存 '+completed+'/'+affected.length+' 題。請按重試儲存，再處理其餘舊主題');
+        return;
+      }
+      completed++;
+    }
+    if(!qbCanRenameTopic()){toast('題目改名已儲存，登入已到期，主題順序尚未更新');return}
+    // 保留原來的排列位置；若合併既有主題，保留既有主題的位置。
+    S.settings.topicOrder=qbRenamedTopicOrder(order,k,name);
+    if(S.openTopics.has(k)){S.openTopics.delete(k);S.openTopics.add(name)}
+    await saveSettings();
+    if(failedSaves.has('meta/settings')){toast('題目已改名；主題順序尚未儲存，請按重試儲存');return}
+    toast('主題已改名，共 '+completed+' 題');
+  }catch(e){console.warn(e);toast('改名未完全儲存（已確認 '+completed+' 題），請檢查後再試')}
+  finally{qbTopicRenameBusy=false;qbTopicRenameEdit=null;renderTopicList()}
+}
 function renderTopics(){
+  if(!qbTopicRenameBusy)qbTopicRenameEdit=null;
   var app=$('#app');
   if(!S.ready){app.innerHTML='<div class="empty">載入中…</div>';return}
   S.openTopics=new Set();
@@ -2070,6 +2143,7 @@ function renderTopics(){
 }
 function renderTopicList(){
   var host=$('#topicList');if(!host)return;
+  if(!qbCanRenameTopic()&&!qbTopicRenameBusy)qbTopicRenameEdit=null;
   var toks=tokens(S.q),act=activeSessions();
   $('#tscope').innerHTML='<span class="seg" role="group" aria-label="範圍"><button type="button" data-act="tscope" data-v="active" aria-pressed="'+(S.scope==='active')+'">適用會期</button><button type="button" data-act="tscope" data-v="all" aria-pressed="'+(S.scope==='all')+'">全部歷來</button></span>'+
     (S.scope==='active'?'<span>目前適用：'+(act.length?act.map(esc).join('、'):'（尚未有題目）')+'</span>':'<span>顯示所有會期的題目</span>')+
@@ -2104,17 +2178,22 @@ var cs=map[k].slice().sort(function(a,b){
         (others.length?others.map(function(x){return '<div class="trow"><span class="pill '+typeCls(x.type)+'">'+esc(x.type||'')+'</span><span class="t"><a href="#case-'+esc(x.id)+'">'+esc(x.subject||'（未填事項）')+'</a> <span class="hint">'+esc(who(x))+(who(x)?'・':'')+'主題：'+esc(topicLabelsOf(x))+(x.qDate?'・'+roc(x.qDate):'')+'</span></span></div>'}).join(''):'<div class="hint">其他串連成員也在這個主題內。</div>')+'</div>';
     })});
     var mi=movable.indexOf(k),open=toks.length>0||S.openTopics.has(k);
+    var renaming=k!==NOTOPIC&&qbCanRenameTopic()&&qbTopicRenameEdit&&qbTopicRenameEdit.old===k;
+    var renameDisabled=qbTopicRenameBusy?' disabled':'';
     var nm=[],seen={};cs.forEach(function(c){namesOf(c).forEach(function(n){if(!seen[n]){seen[n]=1;nm.push(n)}})});
     return '<section class="tcard" data-topic="'+esc(k)+'"><header class="thead">'+
       (k===NOTOPIC||!qbCanSort()?'':'<button type="button" class="grip" draggable="true" aria-label="拖曳調整順序" title="拖曳調整順序">⠿</button>')+
-      '<h2 class="tt"><button type="button" class="tmain" data-act="ttoggle" data-k="'+esc(k)+'" aria-expanded="'+open+'"><span class="chev" aria-hidden="true">'+(open?'▾':'▸')+'</span><span class="tbox"><span class="tname">'+esc(topicLabel(k))+' <span class="hint">'+cs.length+' 題</span></span>'+
-      '<span class="tnames">'+(nm.length?nm.map(function(n){return '<span class="who-chip'+(rm[n]?' ret':'')+'">'+esc(n)+retTag(n,rm)+'</span>'}).join(''):'<span class="hint">（未填議員）</span>')+'</span></span></button></h2>'+
-      (k===NOTOPIC||!qbCanSort()?'':'<button type="button" class="mv" data-act="tmove" data-k="'+esc(k)+'" data-d="-1" aria-label="上移"'+(mi<=0?' disabled':'')+'>↑</button><button type="button" class="mv" data-act="tmove" data-k="'+esc(k)+'" data-d="1" aria-label="下移"'+(mi>=movable.length-1?' disabled':'')+'>↓</button>')+
+      '<h2 class="tt">'+(renaming?
+        '<span class="qb-topic-rename-form"><input type="text" id="topicRename" value="'+esc(qbTopicRenameEdit.draft)+'" aria-label="主題名稱"'+renameDisabled+'><button type="button" class="btn small primary" data-act="trensave" data-k="'+esc(k)+'"'+renameDisabled+'>'+(qbTopicRenameBusy?'儲存中…':'儲存')+'</button><button type="button" class="btn small" data-act="trencancel"'+renameDisabled+'>取消</button></span>':
+      '<button type="button" class="tmain" data-act="ttoggle"  data-k="'+esc(k)+'" aria-expanded="'+open+'"><span class="chev" aria-hidden="true">'+(open?'▾':'▸')+'</span><span class="tbox"><span class="tname">'+esc(topicLabel(k))+' <span class="hint">'+cs.length+' 題</span></span>'+
+      '<span class="tnames">'+(nm.length?nm.map(function(n){return '<span class="who-chip'+(rm[n]?' ret':'')+'">'+esc(n)+retTag(n,rm)+'</span>'}).join(''):'<span class="hint">（未填議員）</span>')+'</span></span></button>')+'</h2>'+
+      (k===NOTOPIC||!qbCanRenameTopic()||renaming?'':'<button type="button" class="btn small qb-topic-rename-btn" data-act="tren" data-k="'+esc(k)+'"'+renameDisabled+'>改名</button>')+
+      (k===NOTOPIC||!qbCanSort()?'':'<button type="button" class="mv" data-act="tmove" data-k="'+esc(k)+'" data-d="-1" aria-label="上移"'+((mi<=0||qbTopicRenameBusy)?' disabled':'')+'>↑</button><button type="button" class="mv" data-act="tmove" data-k="'+esc(k)+'" data-d="1" aria-label="下移"'+((mi>=movable.length-1||qbTopicRenameBusy)?' disabled':'')+'>↓</button>')+
       '</header><div class="tbody"'+(open?'':' hidden')+'>'+rows+blocks+'</div></section>';
   }).join('');
 }
 function moveTopic(key,target,after){
-  if(!qbCanSort())return;
+  if(!qbCanSort()||qbTopicRenameBusy)return;
   var full=orderedTopics(topicMap(allCasesArr())).filter(function(k){return k!==NOTOPIC});
   var i=full.indexOf(key);if(i<0)return;full.splice(i,1);
   var j=full.indexOf(target);if(j<0)j=full.length;else if(after)j++;
@@ -2130,7 +2209,7 @@ function moveStep(key,dir){
 var dragKey=null;
 function clearDrop(){$$('.tcard.drop-before,.tcard.drop-after').forEach(function(c){c.classList.remove('drop-before','drop-after')})}
 document.addEventListener('dragstart',function(e){
-  var g=e.target.closest&&e.target.closest('.grip');if(!g)return;if(!qbCanSort()){e.preventDefault();return;}
+  var g=e.target.closest&&e.target.closest('.grip');if(!g)return;if(!qbCanSort()||qbTopicRenameBusy){e.preventDefault();return;}
   var card=g.closest('.tcard');dragKey=card.dataset.topic;
   e.dataTransfer.effectAllowed='move';
   try{e.dataTransfer.setData('text/plain',dragKey);e.dataTransfer.setDragImage(card,24,20)}catch(x){}
@@ -3283,6 +3362,7 @@ function qbUpdateSplitVisibility(){
 }
 function qbUpdateEditorButtons(){
   qbUpdateSplitVisibility();
+  qbTopicRenameAuthChanged();
   var active=!!qbLoginToken;
   var login=document.getElementById('qbEditLogin'),logout=document.getElementById('qbEditLogout');
   if(login)login.hidden=active;
@@ -3450,13 +3530,22 @@ document.addEventListener('click',function(e){
       renderGroupsBox();renderSame();toast('已加入串連群組');break;
     }
     case 'tscope':S.scope=d.v;renderTopicList();break;
+    case 'tren':qbStartTopicRename(d.k);break;
+    case 'trencancel':if(qbCanRenameTopic())qbCancelTopicRename();break;
+    case 'trensave':qbSaveTopicRename(d.k);break;
     case 'tmove':moveStep(d.k,+d.d);break;
     case 'ttoggle':if(S.openTopics.has(d.k))S.openTopics.delete(d.k);else S.openTopics.add(d.k);renderTopicList();break;
     case 'tall':S.openTopics=new Set(d.v==='1'?$$('.tcard').map(function(c){return c.dataset.topic}):[]);renderTopicList();break;
     case 'bkgo':runImport();break;
   }
 });
+document.addEventListener('keydown',function(e){
+  if(e.target.id!=='topicRename'||e.isComposing||e.keyCode===229||!qbCanRenameTopic()||qbTopicRenameBusy||!qbTopicRenameEdit)return;
+  if(e.key==='Enter'){e.preventDefault();qbSaveTopicRename(qbTopicRenameEdit.old)}
+  else if(e.key==='Escape'){e.preventDefault();qbCancelTopicRename()}
+});
 document.addEventListener('input',function(e){
+  if(e.target.id==='topicRename'&&qbTopicRenameEdit&&!qbTopicRenameBusy&&qbCanRenameTopic()){qbTopicRenameEdit.draft=e.target.value;return}
   if(qbSplitState&&qbSplitState.items&&!qbSplitState.busy&&e.target.id==='splitDate'){
     qbSplitState.date=e.target.value.replace(/\D/g,'').slice(0,8);e.target.value=qbSplitState.date;
     qbSplitUniqueNames(qbSplitState.items,qbSplitState.date);qbSplitRefresh();return;
@@ -3610,7 +3699,7 @@ qbClock.style.cssText='position:fixed;top:0;right:20px;z-index:9999;padding:4px 
 qbClock.hidden=true;
 document.body.appendChild(qbClock);
 
-function qbUpdateSessionClock(){qbUpdateSplitVisibility();qbDocCheckCacheAuth();if(qbDocPrivateToken&&!qbDocEditToken()&&!qbDocBusy)qbDocsAuthChanged();
+function qbUpdateSessionClock(){qbTopicRenameAuthChanged();qbUpdateSplitVisibility();qbDocCheckCacheAuth();if(qbDocPrivateToken&&!qbDocEditToken()&&!qbDocBusy)qbDocsAuthChanged();
   var token=qbEditorToken||qbLoginToken;
   qbClock.hidden=!token;
   if(!token)return;
