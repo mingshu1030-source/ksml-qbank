@@ -358,7 +358,7 @@ mark{background:var(--mark);color:inherit;border-radius:2px;padding:0 1px}
       <a href="#docs" data-r="docs">簽文庫</a>
     </nav>
     <span class="grow"></span>
-    <button class="btn" id="splitBtn" type="button" title="將整份 Word 拆成每題一個 Word 檔，打包下載 ZIP">拆分整份 Word</button><input type="file" id="splitFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+    <button class="btn" id="splitBtn" type="button" hidden title="將整份 Word 拆成每題一個 Word 檔，打包下載 ZIP">拆分整份 Word</button><input type="file" id="splitFile" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
     <button class="btn" id="batchBtn" type="button" title="一次選多個 Word 檔，自動辨識議員、事項、日期並建立題目">從 Word 批次建檔</button><input type="file" id="batchFile" accept=".docx" multiple hidden>
     <button class="btn" id="qbEditLogin" type="button">編輯／登入</button><button class="btn" id="qbOwnerEditorsBtn" type="button" hidden>權限名單管理</button><button class="btn" id="qbEditLogout" type="button" hidden>登出</button><button class="btn primary" id="newCase" type="button">＋ 新增題目</button>
   </header>
@@ -3273,7 +3273,16 @@ function deleteCase(btn){
     }catch(e){btn.disabled=false;toast('刪除失敗：'+(e.message||e))}
   });
 }
+// 拆分整份 Word：任何已通過 Google 登入且憑證有效的使用者均可使用，不限編輯者。
+function qbSplitHasLogin(){
+  return qbTokenRemaining(qbLoginToken||'')>0||qbTokenRemaining(qbEditorToken||'')>0;
+}
+function qbUpdateSplitVisibility(){
+  var btn=document.getElementById('splitBtn');
+  if(btn)btn.hidden=!qbSplitHasLogin();
+}
 function qbUpdateEditorButtons(){
+  qbUpdateSplitVisibility();
   var active=!!qbLoginToken;
   var login=document.getElementById('qbEditLogin'),logout=document.getElementById('qbEditLogout');
   if(login)login.hidden=active;
@@ -3475,7 +3484,10 @@ $('#newCase').addEventListener('click',newCase);
 $('#qbEditLogin').addEventListener('click',qbEnableEditing);
 $('#qbEditLogout').addEventListener('click',qbLogoutEditor);
 $('#qbOwnerEditorsBtn').addEventListener('click',qbOpenEditorsPanel);
-$('#splitBtn').addEventListener('click',function(){$('#splitFile').click()});
+$('#splitBtn').addEventListener('click',function(){
+  if(!qbSplitHasLogin()){qbUpdateSplitVisibility();toast('請先登入 Google，再使用 Word 拆分');return;}
+  $('#splitFile').click();
+});
 $('#splitFile').addEventListener('change',onSplitFile);
 $('#batchBtn').addEventListener('click',function(){$('#batchFile').click()});
 $('#batchFile').addEventListener('change',onBatch);
@@ -3598,7 +3610,7 @@ qbClock.style.cssText='position:fixed;top:0;right:20px;z-index:9999;padding:4px 
 qbClock.hidden=true;
 document.body.appendChild(qbClock);
 
-function qbUpdateSessionClock(){qbDocCheckCacheAuth();if(qbDocPrivateToken&&!qbDocEditToken()&&!qbDocBusy)qbDocsAuthChanged();
+function qbUpdateSessionClock(){qbUpdateSplitVisibility();qbDocCheckCacheAuth();if(qbDocPrivateToken&&!qbDocEditToken()&&!qbDocBusy)qbDocsAuthChanged();
   var token=qbEditorToken||qbLoginToken;
   qbClock.hidden=!token;
   if(!token)return;
