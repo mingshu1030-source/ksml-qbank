@@ -772,11 +772,14 @@ function scopedCases(){
   S.cases.forEach(function(c){if(S.scope==='all'||sessionsOf(c).some(function(x){return act.indexOf(x)>=0}))list.push(c)});
   return list;
 }
+// 僅用於題目清單的篩選值，不寫入題目或會期設定。
+var QB_EMPTY_SESSION_FILTER="__qb_empty_session__";
 function filteredCases(){
   var toks=tokens(S.q),out=[];
   scopedCases().forEach(function(c){
     if(S.type&&c.type!==S.type)return;
-    if(S.session&&sessionsOf(c).indexOf(S.session)<0)return;
+    if(S.session===QB_EMPTY_SESSION_FILTER){if(sessionsOf(c).length)return;}
+    else if(S.session&&sessionsOf(c).indexOf(S.session)<0)return;
     if(S.councilor){var ns=namesOf(c);if(S.councilor===NONAME?ns.length:ns.indexOf(S.councilor)<0)return}
     if(toks.length){var sc=matchScore(c,toks);if(sc<0)return;out.push({c:c,s:sc})}else out.push({c:c,s:0});
   });
@@ -816,7 +819,7 @@ function renderList(){
    '<div class="controls">'+
      '<div class="search"><input id="q" type="text" placeholder="全文搜尋：事項、議員、關鍵字、答覆內容…（多個詞用空白分隔）" value="'+esc(S.q)+'" autocomplete="off"></div>'+
      '<select id="ftype" aria-label="類型"><option value="">全部類型</option>'+TYPES.map(function(t){return '<option'+(S.type===t?' selected':'')+'>'+t+'</option>'}).join('')+'</select>'+
-     '<select id="fsess" aria-label="會期"><option value="">全部會期</option>'+sess.map(function(t){return '<option'+(S.session===t?' selected':'')+'>'+esc(t)+'</option>'}).join('')+'</select>'+
+     '<select id="fsess" aria-label="會期"><option value="">全部會期</option>'+sess.map(function(t){return '<option'+(S.session===t?' selected':'')+'>'+esc(t)+'</option>'}).join('')+'<option value="'+QB_EMPTY_SESSION_FILTER+'"'+(S.session===QB_EMPTY_SESSION_FILTER?' selected':'')+'>未填會期</option></select>'+
      '<select id="fsort" aria-label="排序"><option value="updated"'+(S.sort==='updated'?' selected':'')+'>依更新日期</option><option value="qdate"'+(S.sort==='qdate'?' selected':'')+'>依質詢日期</option><option value="councilor"'+(S.sort==='councilor'?' selected':'')+'>依議員</option></select>'+
    '</div>'+
    '<div class="scope" id="scope"></div>'+
@@ -824,7 +827,7 @@ function renderList(){
    '<div id="results"></div></section></div>';
   $('#q').addEventListener('input',function(e){S.q=e.target.value;renderResults()});
   $('#ftype').addEventListener('change',function(e){S.type=e.target.value;renderResults()});
-  $('#fsess').addEventListener('change',function(e){S.session=e.target.value;renderResults()});
+  $('#fsess').addEventListener('change',function(e){S.session=e.target.value;if(S.session===QB_EMPTY_SESSION_FILTER)S.scope='all';renderResults()});
   $('#fsort').addEventListener('change',function(e){S.sort=e.target.value;renderResults()});
   $('#msel').addEventListener('change',function(e){pickCouncilor(e.target.value)});
   renderResults();
