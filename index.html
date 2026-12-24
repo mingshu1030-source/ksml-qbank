@@ -738,7 +738,20 @@ function hl(text,toks){
   var re=new RegExp('('+toks.map(function(t){return t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}).join('|')+')','gi');
   return text.split(re).map(function(p,i){return i%2?'<mark>'+esc(p)+'</mark>':esc(p)}).join('');
 }
-function allSessions(){var s={};S.cases.forEach(function(c){sessionsOf(c).forEach(function(x){s[x]=1})});return Object.keys(s).sort().reverse()}
+// 會期選單按屆次與會次由新到舊；第4屆第8-9-10次臨時會依實際先後排在第7次與第6次之間。
+function qbSessionSortKey(name){
+  var label=String(name).normalize('NFKC').replace(/\s+/g,'').replace(/[‐‑‒–—−～~\/]/g,'-');
+  var m=label.match(/^第(\d+)屆第(\d+)(?:-\d+)*次/);
+  if(!m)return {term:-1,meeting:-1,extra:0,non:label==='非會期'?1:0};
+  var term=Number(m[1]),meeting=Number(m[2]),extra=/臨時會/.test(label)?1:0;
+  if(term===4&&/^第4屆第8-9-10次臨時會$/.test(label))meeting=6.5;
+  return {term:term,meeting:meeting,extra:extra,non:0};
+}
+function qbCompareSessions(a,b){
+  var x=qbSessionSortKey(a),y=qbSessionSortKey(b);
+  return y.term-x.term||y.meeting-x.meeting||x.extra-y.extra||x.non-y.non||(a===b?0:a>b?-1:1);
+}
+function allSessions(){var s={};S.cases.forEach(function(c){sessionsOf(c).forEach(function(x){s[x]=1})});return Object.keys(s).sort(qbCompareSessions)}
 function activeSessions(){
   if(S.settings&&Array.isArray(S.settings.activeSessions))return S.settings.activeSessions;
   var best=null;S.cases.forEach(function(c){var k=(c.qDate||c.updatedAt||'');if(!best||k>best.k)best={k:k,s:sessionsOf(c).slice(-1)[0]}});
@@ -878,7 +891,7 @@ function renderDetail(){
   if(!c){app.innerHTML='<div class="empty"><h3>找不到這個題目</h3><a href="#list">回題目清單</a></div>';return}
   if(!c.versions||!c.versions.length)c.versions=[{id:uid('v'),label:'初版',html:'<p><br></p>',at:today()}];
   var v=curVer(c);S.verId=v.id;
-  var sess=allSessions();if(sess.indexOf(DEFAULT_SESSION)<0)sess.push(DEFAULT_SESSION);
+  var sess=allSessions();if(sess.indexOf(DEFAULT_SESSION)<0){sess.push(DEFAULT_SESSION);sess.sort(qbCompareSessions)}
   var names={};S.cases.forEach(function(x){namesOf(x).forEach(function(n){names[n]=1})});
   app.innerHTML=
    '<div class="dhead"><a class="btn small" href="#list">← 回清單</a><h1 id="dtitle"></h1><span class="status" id="savestat"></span><button type="button" class="btn small danger" data-act="delcase">刪除題目</button>'+
