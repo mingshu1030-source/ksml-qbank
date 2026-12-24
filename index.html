@@ -2703,59 +2703,106 @@ function qbUpdateBackupVisibility(){
 function qbRequireOwner(){
   if(!qbOwnerVerified||!qbEditorToken)throw new Error('只有已登入的 Owner 可以操作資料備份');
 }
+function qbBackupProgressText(job){
+  if(!job)return '';
+  if(job.status==='failed')return '備份未完成：'+(job.message||'請查看執行紀錄');
+  if(job.status!=='running')return '';
+  if(job.phase==='assembling'||job.phase==='writing')return '檔案已讀取 '+job.done+'/'+job.total+'，正在整理、檢查及輸出完整 JSON';
+  return '備份進度：'+job.done+'/'+job.total+' 筆版本／附件';
+}
 function updateFoot(){
   var el=$('#bkinfo');if(!el)return;
-  var r=qbBackupStatus;
-  el.textContent='目前共 '+S.cases.size+' 題・'+(!r?'尚未取得雲端備份狀態':r.found?'最近雲端備份：'+fmtStamp(r.exportedAt):'尚未備份過');
+  var r=qbBackupStatus,job=r&&r.job;
+  var msg='目前共 '+S.cases.size+' 題・'+(!r?'尚未取得雲端備份狀態':r.found?'最近雲端備份：'+fmtStamp(r.exportedAt):'尚未備份過');
+  if(job&&job.status==='running')msg+='｜'+(qbBackupBusy?qbBackupProgressText(job):'尚有未完成的備份（'+job.done+'/'+job.total+'），點選匯出備份可接續');
+  else if(job&&job.status==='failed')msg+='｜'+qbBackupProgressText(job);
+  el.textContent=msg;
+}
+function qbShowBackupComplete(latest,job){
+  if(!latest||!latest.found||!job||job.status!=='complete'||latest.fileId!==job.fileId)throw new Error('尚未確認正式備份檔，請先查看 Google Drive');
+  $('#modal').innerHTML='<div class="overlay" data-act="mclose"><div class="modal" role="dialog"><h2>已確認新增雲端備份</h2><p>備份時間：'+esc(fmtStamp(latest.exportedAt))+'</p><p>題目 '+esc(job.cases)+' 題，完整 JSON 檔已通過備份檢查。</p><p>'+esc(latest.fileName)+'</p><p><a class="btn primary" target="_blank" rel="noopener noreferrer" href="https://drive.google.com/file/d/'+encodeURIComponent(latest.fileId)+'/view">開啟備份檔／下載</a></p><button class="btn" data-act="mclose">關閉</button></div></div>';
 }
 async function exportBackup(){
   if(qbBackupBusy||qbRestoreBusy)return;
-  var btn=$('#bkExport'),old=btn.textContent,token=qbEditorToken;
-  try{qbRequireOwner();if(qbTokenRemaining(token)<480000)throw new Error('請先重新登入再備份');
+  var btn=$('#bkExport'),old=btn.textContent,token=qbEditorToken,jobId=null,initial=null;
+  try{
+    qbRequireOwner();flushEditor();
+    if(dirtyEditor||S.saving||pending.size||failedSaves.size||qbDocBusy)throw new Error('尚有未儲存資料，請先完成儲存再備份');
+    if(qbTokenRemaining(token)<60000)throw new Error('請先重新登入再備份');
     qbBackupBusy=true;btn.disabled=true;$('#bkImport').disabled=true;btn.textContent='確認雲端狀態…';
-    var baseline=await qbRefreshBackupStatus();if(!baseline)throw new Error('無法取得備份狀態，尚未啟動備份');
-    btn.textContent='雲端備份中…';
-    var result=null,finished=false;
-    qbServerCall('qbOwnerCreateBackup',token).then(function(r){result=r;finished=true;},function(){finished=true;});
-    var deadline=Date.now()+420000,latest=null;
-    while(Date.now()<deadline&&qbOwnerVerified&&qbEditorToken===token){
-      await new Promise(function(resolve){setTimeout(resolve,10000)});
-      if(!qbOwnerVerified||qbEditorToken!==token)break;
-      latest=await qbRefreshBackupStatus();
-      if(latest&&latest.found&&latest.fileId!==baseline.fileId){
-        if(result&&result.fileId&&result.fileId!==latest.fileId)continue;
-        $('#modal').innerHTML='<div class="overlay" data-act="mclose"><div class="modal" role="dialog"><h2>已確認新增雲端備份</h2><p>備份時間：'+esc(fmtStamp(latest.exportedAt))+'</p><p>'+esc(latest.fileName)+'</p><p><a class="btn primary" target="_blank" rel="noopener noreferrer" href="https://drive.google.com/file/d/'+encodeURIComponent(latest.fileId)+'/view">開啟備份檔／下載</a></p><button class="btn" data-act="mclose">關閉</button></div></div>';return;
+    initial=await qbRefreshBackupStatus();
+    if(!initial)throw new Error('無法取得備份狀態，尚未啟動備份');
+    if(initial.batchProtocol!==1)throw new Error('後端尚未部署分批備份版，請先更新並部署兩份 GS');
+    if(initial.job&&initial.job.status==='running')jobId=initial.job.id;
+    // 每次請求只推進一小批；網頁不再以固定 7 分鐘作為整份備份的期限。
+    while(qbOwnerVerified&&qbEditorToken===token&&qbTokenRemaining(token)>60000){
+      btn.textContent='雲端備份中…';
+      var r=await qbServerCall('qbOwnerCreateBackup',token);
+      if(!qbOwnerVerified||qbEditorToken!==token)throw new Error('登入狀態已變更；重新登入後可接續備份');
+      if(!r||r.batch!==true||!r.job)throw new Error('未收到有效的分批備份進度，請確認後端部署');
+      var job=r.job;
+      if(jobId&&job.id!==jobId)throw new Error('偵測到另一項備份作業，請勿在多個視窗同時備份');
+      jobId=job.id;
+      qbBackupStatus=Object.assign({},qbBackupStatus||initial,{job:job});updateFoot();
+      if(job.status==='complete'){
+        var latest=await qbRefreshBackupStatus();
+        qbShowBackupComplete(latest,job);return;
       }
+      if(job.status==='failed')throw new Error(job.message||'分批備份失敗，請查看執行紀錄');
+      if(job.status!=='running')throw new Error('未確認備份作業狀態');
+      btn.textContent=job.phase==='reading'?'備份 '+job.done+'/'+job.total+'…':'整理及驗證中…';
+      // 留少許時間更新畫面；不並行發出備份請求。
+      await new Promise(function(resolve){setTimeout(resolve,200)});
     }
-    throw new Error('尚未確認新增備份檔，請先查看 Google Drive，勿立即重試');
-  }catch(e){toast(e.message||e);}finally{qbBackupBusy=false;btn.disabled=false;$('#bkImport').disabled=false;btn.textContent=old;}
+    throw new Error('登入即將到期或已變更；進度已保留，重新登入後點選匯出備份即可接續');
+  }catch(e){
+    if(qbBackupBusy&&qbOwnerVerified&&qbEditorToken===token){
+      var status=await qbRefreshBackupStatus();
+      if(status&&status.job&&jobId&&status.job.id===jobId&&status.job.status==='complete'){
+        try{qbShowBackupComplete(status,status.job);return}catch(ignore){}
+      }
+      var msg=e.message||String(e);
+      if(status&&status.job&&status.job.status==='running')msg+='；未完成的進度已保留，可稍後接續，請勿在多個視窗重複執行';
+      toast(msg);
+    }else toast(e.message||e);
+  }finally{
+    qbBackupBusy=false;btn.disabled=false;$('#bkImport').disabled=false;btn.textContent=old;updateFoot();
+  }
 }
 var qbRestorePending=null,qbRestoreBusy=false;
 async function onBackupFile(e){
-  var f=e.target.files[0];e.target.value='';if(!f||qbRestoreBusy)return;
+  var f=e.target.files[0];e.target.value='';if(!f||qbRestoreBusy||qbBackupBusy)return;
   var btn=$('#bkImport'),old=btn.textContent;
   qbRestorePending=null;
   try{qbRequireOwner();btn.disabled=true;btn.textContent='檢查中…';
     var json=await f.text();
     var r=await qbServerCall('qbOwnerPreviewRestore',qbEditorToken,json);
     qbRestorePending=json;
-    $('#modal').innerHTML='<div class="overlay" data-act="mclose"><div class="modal" role="dialog"><h2>備份檔檢查通過</h2><p>備份時間：'+esc(fmtStamp(r.exportedAt))+'</p><p>題目 '+esc(r.cases)+' 題、版本 '+esc(r.versions)+' 個、附件 '+esc(r.files)+' 個。</p><p>還原將覆蓋目前題庫，並先建立安全備份；現行權限名單不變。請確認其他編輯者已停止操作。</p><button class="btn primary" data-act="bkgo">確認覆蓋還原</button> <button class="btn" data-act="mclose">取消</button></div></div>';
+    $('#modal').innerHTML='<div class="overlay" data-act="mclose"><div class="modal" role="dialog"><h2>備份檔檢查通過</h2><p>備份時間：'+esc(fmtStamp(r.exportedAt))+'</p><p>題目 '+esc(r.cases)+' 題、版本 '+esc(r.versions)+' 個、附件 '+esc(r.files)+' 個。</p><p>還原將覆蓋目前題庫。請先完成一份最新分批雲端安全備份，備份後不得再修改資料；現行權限名單不變。請確認其他編輯者已停止操作。</p><button class="btn primary" data-act="bkgo">確認覆蓋還原</button> <button class="btn" data-act="mclose">取消</button></div></div>';
   }catch(e){toast('檢查失敗：'+(e.message||e))}finally{btn.disabled=false;btn.textContent=old}
 }
 async function runImport(){
-  if(qbRestoreBusy||!qbRestorePending)return;
+  if(qbRestoreBusy||qbBackupBusy||!qbRestorePending)return;
   try{qbRequireOwner();flushEditor();if(dirtyEditor||S.saving||pending.size||failedSaves.size)throw new Error('尚有未儲存資料，請先完成儲存');
     if(qbTokenRemaining(qbEditorToken)<600000)throw new Error('請先重新登入，再選取備份檔');
     if(prompt('此操作將覆蓋正式題庫。確認請輸入 RESTORE')!=='RESTORE')return;
     qbRestoreBusy=true;var json=qbRestorePending;qbRestorePending=null;
     $('#bkExport').disabled=true;$('#bkImport').disabled=true;
-    $('#modal').innerHTML='<div class="overlay"><div class="modal" role="dialog"><h2>正在還原資料庫…</h2><p>正在建立安全備份及重建資料，請勿關閉、重新整理或重複操作。</p></div></div>';
+    $('#modal').innerHTML='<div class="overlay"><div class="modal" role="dialog"><h2>正在還原資料庫…</h2><p>正在驗證最新安全備份及重建資料，請勿關閉、重新整理或重複操作。</p></div></div>';
     var r=await qbServerCall('qbOwnerRestoreBackup',qbEditorToken,json,'RESTORE');
     if(!r||!r.ok)throw new Error('未取得還原成功確認');
     alert('還原完成：'+r.cases+' 題、'+r.versions+' 個版本、'+r.files+' 個附件。安全備份 ID：'+r.safetyBackupFileId);location.reload();
-  }catch(e){if(qbRestoreBusy){$('#modal').innerHTML='<div class="overlay"><div class="modal" role="dialog"><h2>尚未確認還原結果</h2><p>'+esc(e.message||e)+'</p><p>請先至 Apps Script 執行項目確認結果，不要立即重試或編輯題庫。</p></div></div>';}else{toast(e.message||e);}}
+  }catch(e){if(qbRestoreBusy){
+    var msg=String(e.message||e);
+    if(msg.includes('；已確認未覆蓋題庫')){
+      qbRestoreBusy=false;$('#bkExport').disabled=false;$('#bkImport').disabled=false;
+      $('#modal').innerHTML='<div class="overlay" data-act="mclose"><div class="modal" role="dialog"><h2>還原已停止，原資料未覆蓋</h2><p>'+esc(msg)+'</p><button class="btn" data-act="mclose">關閉</button></div></div>';
+    }else{
+      $('#modal').innerHTML='<div class="overlay"><div class="modal" role="dialog"><h2>尚未確認還原結果</h2><p>'+esc(msg)+'</p><p>請先至 Apps Script 執行項目確認結果，不要立即重試或編輯題庫。</p></div></div>';
+    }
+  }else{toast(e.message||e);}}
 }
-window.addEventListener('beforeunload',function(e){if(qbRestoreBusy){e.preventDefault();e.returnValue='';}});
+window.addEventListener('beforeunload',function(e){if(qbRestoreBusy||qbBackupBusy){e.preventDefault();e.returnValue='';}});
 /* ───────── 設定適用會期 ───────── */
 function openSettings(){
   var sess=allSessions(),act=activeSessions();
